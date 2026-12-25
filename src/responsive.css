@@ -318,8 +318,19 @@
   .unofficial {
     padding-left: 5px;
   }
-  .speed svg:first-child {
+  .speed svg,
+  .state i {
     display: none;
+  }
+  .identity h1 {
+    font-size: 15px;
+  }
+  .machine-select {
+    gap: 2px;
+  }
+  .utilities button,
+  .speed {
+    padding: 0 5px;
   }
 }
 @media (max-width: 380px) {

@@ -16,7 +16,7 @@ import {
 } from './parts'
 import { zAxisLabel, warnings } from './labels'
 import { carousel, exchangePose } from './carousel'
-import { TOOLS, VF2 } from '../cnc/machine'
+import { TOOLS, VF2, type Tool } from '../cnc/machine'
 import type { Controller } from '../cnc/controller'
 
 function holder(g: T.Group) {
@@ -37,11 +37,49 @@ function holder(g: T.Group) {
   batch(g)
 }
 
+// Spiral of single thread ridges, tapered at the tip and split by the flutes.
+function tap(g: T.Group, tool: Tool) {
+  const r = tool.diameter / 2,
+    pitch = tool.pitch ?? 1
+  const thread = 3 * tool.diameter
+  const shank = tool.length - 65 - thread
+  cylinder(g, m.chrome, r * 0.82, shank + 1, 0, -65 - shank / 2, 0, r * 0.82, 32)
+  const rows = Math.ceil((thread / pitch) * 4),
+    sides = 48
+  const pos: number[] = [],
+    indices: number[] = []
+  for (let j = 0; j <= rows; j++) {
+    const h = (thread * j) / rows
+    for (let k = 0; k < sides; k++) {
+      const turn = k / sides
+      const wave = Math.abs(((((h / pitch - turn) % 1) + 1.5) % 1) - 0.5) * 2
+      const flute = (turn * tool.flutes) % 1 > 0.62
+      const tip = Math.min(1, 0.8 + (0.2 * h) / (2.5 * pitch))
+      const radius = flute ? r * 0.55 : (r - 0.61 * pitch * wave) * tip
+      const a = turn * Math.PI * 2
+      pos.push(radius * Math.cos(a), h - tool.length, radius * Math.sin(a))
+      if (j) {
+        const i = j * sides + k,
+          next = j * sides + ((k + 1) % sides)
+        indices.push(i - sides, i, next, i - sides, next, next - sides)
+      }
+    }
+  }
+  const body = new T.BufferGeometry()
+  body.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  body.setIndex(indices)
+  body.computeVertexNormals()
+  const mat = metal(0xb99a4d, 0.75, 0.34)
+  mat.flatShading = true
+  mesh(g, mat, body)
+  cylinder(g, m.gunmetal, r * 0.55, 0.4, 0, -tool.length + 0.2)
+  return g
+}
+
 // Helical cutting edges with a cylindrical land and recessed flute on each tooth.
-function cutter(parent: T.Group, index: number) {
+export function cutter(parent: T.Group, tool: Tool) {
   const g = group(parent)
-  const tool = TOOLS[index - 1]
-  if (!tool) return g
+  if (tool.kind === 'Tap') return tap(g, tool)
   const r = tool.diameter / 2
   const length = tool.length - 65
   const fluteLength = Math.min(3.7 * tool.diameter, length * 0.84)
@@ -178,7 +216,7 @@ function head(parent: T.Group) {
   batch(g)
 }
 
-function energyChain(parent: T.Group) {
+export function energyChain(parent: T.Group) {
   const g = group(parent)
   const p: XYZ[] = [
     [0, 0, 0],
@@ -200,7 +238,14 @@ function energyChain(parent: T.Group) {
   return g
 }
 
-function coolant(parent: T.Group) {
+// Nozzle positions in X and Z around the spindle, 48 mm below the nose.
+export function coolant(
+  parent: T.Group,
+  nozzles: readonly (readonly [number, number])[] = [
+    [56, -51],
+    [56, 51],
+  ],
+) {
   const g = group(parent)
   const pos = new T.BufferAttribute(new Float32Array(480 * 3), 3)
   const geo = new T.BufferGeometry()
@@ -231,17 +276,17 @@ function coolant(parent: T.Group) {
     opacity: 0.36,
     depthWrite: false,
   })
-  const jets = [-1, 1].map((sign) => {
-    const nozzle = group(g, 56, -48, 51 * sign)
+  const jets = nozzles.map(([x, z]) => {
+    const nozzle = group(g, x, -48, z)
     tube(
       nozzle,
       water,
       3.1,
       [
         [0, 0, 0],
-        [-22, -16, -20 * sign],
-        [-47, -42, -43 * sign],
-        [-56, -57, -51 * sign],
+        [-0.39 * x, -16, -0.39 * z],
+        [-0.84 * x, -42, -0.84 * z],
+        [-x, -57, -z],
       ],
       14,
     )
@@ -253,11 +298,11 @@ function coolant(parent: T.Group) {
     g.visible = s.modal.coolant
     if (!g.visible) return
     clock += dt
-    const length = TOOLS[s.modal.tool - 1]?.length ?? 100
+    const length = s.spec.tools[s.modal.tool - 1]?.length ?? 100
     const height = Math.min(length - 48, length - 48 + s.physical.z)
     for (const jet of jets) jet.scale.y = height / 57
     for (let i = 0; i < pos.count; i++) {
-      const sign = i % 2 ? 1 : -1
+      const [startX, startZ] = nozzles[i % nozzles.length]
       const seed = seeds[i]
       const f = (i * 0.618 + clock * (3 + seed)) % 1
       const a = i * 31.49
@@ -265,8 +310,8 @@ function coolant(parent: T.Group) {
       if (f < 0.65) {
         const v = f / 0.65
         const spread = (1.5 + v * 5) * seed
-        x = 56 * (1 - v) + Math.sin(a) * spread
-        z = 51 * sign * (1 - v) + Math.cos(a) * spread
+        x = startX * (1 - v) + Math.sin(a) * spread
+        z = startZ * (1 - v) + Math.cos(a) * spread
         y = -48 - height * (0.67 * v + 0.33 * v * v)
       } else {
         const v = (f - 0.65) / 0.35
@@ -297,7 +342,7 @@ export function spindle(parent: T.Group) {
   const tools = magazine.pockets.map((pocket, i) => {
     const tool = group(pocket)
     tool.add(template.clone())
-    cutter(tool, i + 1)
+    if (TOOLS[i]) cutter(tool, TOOLS[i])
     return tool
   })
   let mounted = 0

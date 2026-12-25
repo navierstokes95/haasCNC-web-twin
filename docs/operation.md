@@ -1,143 +1,143 @@
-# 操作ガイドとシミュレーション範囲
+# VF-2 operator guide and simulation limits
 
-[日本語の README に戻る](../README.ja.md) · [English README](../README.md)
+[Back to the README](../README.md) · [日本語の README](../README.ja.md) · [i-CUT 4000 with the FANUC-style control](fanuc-31i.md)
 
-本シミュレーターは独立開発の非公式な学習用ソフトウェアです。Haas Automation, Inc. との提携はなく、同社の公認も受けていません。Web 版・単体 HTML 版の **操作ガイド → ライセンス** から、[MIT ライセンス](../LICENSE)、[商標と第三者の権利](../TRADEMARKS.md)、[依存ソフトウェア等のライセンス](../public/third-party.txt) を確認できます。
+This simulator is independently developed, unofficial training software. Haas Automation, Inc. has no affiliation with it and has not endorsed it. The [MIT License](../LICENSE), [trademark notice](../TRADEMARKS.md) and [third-party licenses](../public/third-party.txt) are also under **Guide → Licenses** in the web and single-file versions.
 
-このガイドは VF-2 Simulator の操作を説明します。実機の手順書としては使えません。キーの配置と呼称は [Haas の操作盤資料](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-pendant.html) を、操作の流れは [ミルの操作](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---operation.html) を参考にしています。
+This guide explains how to operate the VF-2 in the simulator. It is not a procedure for a real machine. Key positions and names follow the [Haas control pendant pages](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-pendant.html), and the workflow follows [mill operation](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---operation.html).
 
-## 仮想の段取り
+## The virtual setup
 
-- 立形 3 軸の X・Y はテーブル、Z は主軸頭で動きます。工具から見て X が増えると、機械正面から見たテーブルは左へ動きます。
-- 移動量は X 762、Y 406、Z 508 mm、テーブルは 914 × 368 mm、主軸は上限 8,100 rpm、早送りは 25,400 mm/min、切削送りは上限 16,500 mm/min、工具は 20 本の構成です。[VF-2 の機械仕様](https://www.haas.co.uk/machines/vf-2/) を参照しました。
-- 仮想機械では各軸の正側の端を機械原点とし、負側へ可動範囲を取ります。機械 Z は主軸端基準です。機械原点での主軸端の高さはテーブル面から 610 mm です。
-- 初期状態ではバイスに 160 × 100 × 32 mm のアルミの直方体を固定し、素材上面をテーブル面から 144 mm と仮定しています。初期 G54〜G59 はすべて素材上面の中心に設定しています。機械座標で X −381、Y −203、Z −466 mm です。
-- 起動時は T01 と H01 を選択し、工具先端は G54 の X 0、Y 0、Z 70 mm にあります。標準サンプルをすぐに実行できるよう、電源オン、原点復帰済み、ドア閉、主軸停止で始まります。
+- The table moves in X and Y and the spindle head moves in Z. When X increases, seen from the tool, the table moves left as seen from the front of the machine.
+- Travel is X 762, Y 406 and Z 508 mm. The table is 914 × 368 mm. The spindle limit is 8,100 rpm, rapid is 25,400 mm/min, cutting feed is limited to 16,500 mm/min and there are 20 tools. See the [VF-2 specifications](https://www.haas.co.uk/machines/vf-2/).
+- Machine zero is at the positive end of each axis, so travel is negative. Machine Z refers to the spindle nose, which is 610 mm above the table at machine zero.
+- A 160 × 100 × 32 mm aluminum block is clamped in the vise, with its top assumed to be 144 mm above the table. G54 to G59 all start at the center of that top face: machine X −381, Y −203, Z −466 mm.
+- At startup T01 and H01 are active and the tool tip is at G54 X 0, Y 0, Z 70 mm. The machine is powered on and homed, with the door closed and the spindle stopped, so a sample can run right away.
 
-| 仮想工具 | 種類 | 直径 | 基準長 |
+| Virtual tool | Type | Diameter | Gauge length |
 | --- | --- | ---: | ---: |
-| T01 | フラットエンドミル | 12 mm | 100 mm |
-| T02 | ドリル | 8 mm | 120 mm |
-| T03 | フラットエンドミル | 6 mm | 96 mm |
-| T04 | ボールエンドミル | 10 mm | 100 mm |
+| T01 | End mill | 12 mm | 100 mm |
+| T02 | Drill | 8 mm | 120 mm |
+| T03 | End mill | 6 mm | 96 mm |
+| T04 | Ball end mill | 10 mm | 100 mm |
 
-残りの工具と初期値は [machine.ts](../src/cnc/machine.ts) にあります。画面の補正表は制御側の数値です。工具自体は固定寸法なので、補正値を変えると表示座標や動作経路と実際の刃先の関係が変わります。
+The other tools and initial values are in [machine.ts](../src/cnc/machine.ts). The offset table holds values in the control. The tools themselves have a fixed size, so changing an offset changes how the displayed position and the path relate to the real cutting edge.
 
-## ワークを交換する
+## Replace the workpiece
 
-1. 3D 画面の視点切り替えの隣にある **段取り** を押します。「現在のワーク」に装着中の材質、寸法、除去体積が表示されます。
-2. 「交換するワーク」で幅 X、奥行 Y、厚さ Z を mm で入力し、アルミ・鋼・真鍮から材質を選びます。入力中は候補の寸法図と、現在のワーク座標系で見た上面中心を確認できます。**標準素材に戻す** は候補だけを初期値に戻します。
-3. **バイスを開く → 交換して固定** を押します。新品に交換すると、古いワークの切削結果、測定点、運転進捗が消去されます。軸位置、装着工具、加工数、プログラム、G54〜G59、工具補正は保持されます。
-4. 必要に応じて、操作盤の **OFFSET** でワーク原点を設定します。プログラムの座標や経路は素材の寸法に合わせて拡大・縮小されません。
+1. Press **Setup** next to the view buttons. **Current workpiece** shows the material, size and removed volume of the mounted part.
+2. Under **New workpiece**, enter the width X, depth Y and thickness Z in mm and choose aluminum, steel or brass. The drawing and the top center in the current work coordinates update as you type. **Default stock** only resets this form.
+3. Press **Open vise → Replace and clamp**. New stock clears the previous cuts, measurement points and program progress. Axis positions, the mounted tool, the part count, programs, G54 to G59 and tool offsets stay as they are.
+4. If needed, set the work zero with **OFFSET** on the pendant. The program coordinates are not scaled to the stock.
 
-![交換候補の寸法と現在の座標系での上面中心](setup.png)
+![Size of the replacement and its top center in the current coordinates](setup.png)
 
-同じワークを締め直す場合は **バイスを閉じる** を押します。交換候補を入力していても、現在の切削結果が残ります。開放中に **3D画面に戻る** を押すと、候補の入力は破棄され、バイスは開いたままです。バイスを閉じるまで運転、軸移動、主軸回転、工具交換はできません。**GRAPHICS** の経路確認はできます。
+To clamp the same part again, press **Close vise**. The cuts remain, even if you typed a replacement. **Back to 3D view** discards the replacement and leaves the vise open. While the vise is open you cannot run a program, move an axis, turn the spindle or change a tool. You can still check a path with **GRAPHICS**.
 
-### 厚さと原点の関係
+### Thickness and work zero
 
-このシミュレーターでは、ワークの XY 中心と、テーブル面から 112 mm の支持面が一定です。厚さを 32 mm から 40 mm に変えると、上面の機械 Z は −466 mm から −458 mm になります。初期 G54 のままなら上面は G54 の Z +8 mm です。新しい上面で Z 0 に合わせる場合は **OFFSET → Work Offsets → G54 の Z** に `-458` を入力して **ENTER** を押します。補正の変更でワークの形状や取り付け位置は変わりません。
+The XY center of the part and the support 112 mm above the table never move. Changing the thickness from 32 to 40 mm moves the top from machine Z −466 to −458 mm. With the initial G54 the top is then at Z +8 mm. To make the new top Z 0, press **OFFSET**, open the work offsets, select Z of G54, type `-458` and press **ENTER**. Offsets never change the shape or position of the part.
 
-扱える寸法はこの仮想バイス用に X 40〜240、Y 30〜140、Z 20〜80 mm とし、0.1 mm 単位で入力できます。材質はワークと切りくずの外観に反映されます。切削力や材質別の加工条件は計算しません。
+The virtual vise accepts X 40 to 240, Y 30 to 140 and Z 20 to 80 mm in steps of 0.1 mm. The material changes the look of the part and chips. Cutting forces and conditions are not calculated.
 
-### 交換できないとき
+### When you cannot replace it
 
-「段取り」はいつでも開けます。運転中に開くと一時停止し、交換できない理由が表示されます。
+**Setup** always opens. If a program is running it is held, and the dialog says why the stock cannot be replaced.
 
-- 一時停止中は運転を完了するか、**RESET** で中止してから交換します。手動運転中の主軸、クーラント、チップコンベアも停止します。
-- 工具がワークやバイスに重なる場合は、現在のワークを固定した状態で **HANDLE JOG** の **+Z** を使い、工具を上げてから再度「段取り」を開きます。交換時に工具や軸が自動で移動することはありません。
-- 電源オフ、非常停止、アラーム中は、下の「停止と復帰」を参照してください。
+- Finish a held program or end it with **RESET** first. Replacing also needs the spindle, coolant and chip conveyor to be stopped, and Setup stops them after manual operation.
+- If the tool would overlap the part or vise, clamp the current part, raise the tool with **HANDLE JOG** and **+Z**, then open Setup again. Neither the tool nor an axis moves by itself.
+- With the power off, or in an emergency stop or alarm, see “Stops and recovery” below.
 
-## 1. 加工しながら操作する
+## 1. Operate while cutting
 
-![切削中に FEED HOLD を押した状態](cutting.png)
+![Feed hold during a cut](cutting.png)
 
-**MEMORY** でメモリ運転に入ります。左下の **▶** は、MDI とグラフィックモードを除きメモリ運転への切り替えも行います。操作盤の **CYCLE START** は現在のモードに従います。どちらもファイルを選んだだけでは始動しません。
+**MEMORY** selects program operation. **▶** at the bottom left also selects it, except in MDI and graphics. **CYCLE START** on the pendant follows the current mode. Selecting a file never starts it.
 
-- **FEED HOLD** で送りが止まり、主軸とクーラントの状態は保持されます。**CYCLE START** で続きから動きます。ブラウザのタブを離れると運転は一時停止します。
-- **SINGLE BLOCK** をオンにすると、NC の実行ブロックごとに停止します。穴あけの 1 ブロックに含まれる複数の動きはまとめて進みます。
-- **OPTION STOP** がオンのときは M01 で停止します。M00 は常にプログラム停止です。**BLOCK DELETE** は開始前に設定し、先頭が `/` の行を読み飛ばします。
-- **OVERRIDES** で送り、主軸、早送りの倍率を変更できます。**HANDLE FEED** と **HANDLE SPINDLE** はハンドルを対応する倍率調整に割り当てます。画面上部の 0.25〜20 倍は観察用の時間倍率です。
-- **GRAPHICS → CYCLE START** では LCD 上の XY 経路をたどります。機械座標や材料は更新されません。**PROGRAM** で通常表示へ戻ります。**F3** の 3D 経路表示は早送りが橙、切削送りが青です。
-- **全体** からメモリ運転を開始すると、初期設定では加工部へ寄ります。観察したい視点を選ぶと自動切り替えを解除できます。**上面** では主軸頭と工具マガジンを隠し、赤い円で刃先の位置と直径を示します。工具交換中は赤い円も消えます。
+- **FEED HOLD** stops the feed and leaves the spindle and coolant as they are. **CYCLE START** continues. Leaving the browser tab also holds the program.
+- **SINGLE BLOCK** stops after each NC block. All motions of one drilling block run together.
+- **OPTION STOP** makes M01 stop. M00 always stops. Set **BLOCK DELETE** before starting to skip lines that begin with `/`.
+- **OVERRIDES** changes the feed, spindle and rapid percentages. **HANDLE FEED** and **HANDLE SPINDLE** assign the handle to an override. The 0.25× to 20× at the top of the page is a playback speed.
+- **GRAPHICS → CYCLE START** traces the XY path on the LCD without moving the axes or cutting. **PROGRAM** returns. In the 3D toolpath (**F3**), rapid is orange and cutting feed is blue.
+- Starting from **Overview** zooms to the cut by default. Choose a view to stop the automatic camera. **Top** hides the head and tool changer and marks the tip and diameter with a red circle, except during a tool change.
 
-標準の `O01001.nc` を初期状態から倍率 100% で実行したときの目安は、仮想時間約 45.8 秒、除去体積約 27.26 cm³ です。経路長、指令速度、ドウェル、仮定した工具交換時間から計算しています。加減速、主軸の立ち上がり、先読みの実機特性は含みません。
+`O01001.nc` from the initial state at 100% takes about 45.8 s of simulated time and removes about 27.26 cm³. This comes from path length, programmed speed, dwell and an assumed tool-change time. Acceleration, spindle run-up and look-ahead are not included.
 
-### 加工後に測る
+### Measure after cutting
 
-**上面** の定規を選び、材料上の点 A、点 B を順にクリックします。各点の XYZ、XY 平面上の距離、B の高さから A の高さを引いた ΔZ が表示されます。3 点目から新しい測定を始めます。値は補正表の変更に関係なく、元の素材上面中心が基準です。WCS の設定や工具位置は変わりません。
+In **Top**, press the ruler and click point A, then point B on the part. You get XYZ of each point, the XY distance and ΔZ, the height of B minus the height of A. A third click starts again. Values refer to the top center of the original stock, whatever the offsets are. Work offsets and tool position do not change.
 
-## 2. 手動で動かす
+## 2. Move by hand
 
-| 操作 | このシミュレーターでの手順 |
+| Task | In this simulator |
 | --- | --- |
-| 原点復帰 | **POWER OFF → POWER ON** の後、ドアを閉じて **POWER UP**。全軸の復帰完了まで待ちます。**ZERO RETURN → ALL** でも全軸が復帰します |
-| ジョグ | **HANDLE JOG** の右 4 キーで 0.001 / 0.01 / 0.1 / 1 mm を選びます。±X、±Y、±Z の短押しは 1 目盛り、長押しは連続送りです |
-| ハンドル | **POSITION** の軸を選び、ホイール、ドラッグ、ハンドル脇の − / ＋ で送ります。**JOG LOCK** は再度押すか **FEED HOLD** で解除します |
-| 手動入力 | **MDI** で例として `G90 G00 X20 Y10` と入力し **ENTER → CYCLE START**。以前の入力行も実行対象です。**ERASE PROGRAM** で MDI を消去できます |
-| 工具交換 | **ATC FWD / ATC REV** で次または前の工具へ。入力欄に `T03` と入れて **ATC FWD** を押すと T03 を選択できます |
-| 主軸とクーラント | 回転数を入力して **FWD / REV**、停止は **STOP**。**COOLANT** でクーラントを切り替えます |
+| Home | After **POWER OFF → POWER ON**, close the door and press **POWER UP**. Wait until all axes are home. **ZERO RETURN → ALL** also homes them |
+| Jog | The four keys right of **HANDLE JOG** select 0.001, 0.01, 0.1 or 1 mm. A short press of ±X, ±Y or ±Z moves one step and holding it moves continuously |
+| Handle | Select an axis in **POSITION**, then scroll, drag or use − / + beside the handle. Release **JOG LOCK** by pressing it again or with **FEED HOLD** |
+| Manual data input | In **MDI**, type for example `G90 G00 X20 Y10`, then **ENTER → CYCLE START**. Earlier lines run too. **ERASE PROGRAM** clears them |
+| Tool change | **ATC FWD / ATC REV** selects the next or previous tool. Type `T03` and press **ATC FWD** to select T03 |
+| Spindle and coolant | Type a speed and press **FWD / REV**. **STOP** stops it. **COOLANT** switches the coolant |
 
-### 工具交換を観察する
+### Watch a tool change
 
-初期状態で **機内** を選び、速度を **0.5×** にして **ATC FWD** を押すと、T01 から T02 への交換を観察できます。マガジンの開口部から爪がホルダーの溝に入り、主軸が上がってからマガジンが回転します。次の工具を主軸に取り付けると、マガジンが左へ戻ります。**FEED HOLD** で途中の姿勢を確認し、**CYCLE START** で再開できます。
+Choose **Inside**, set the speed to **0.5×** and press **ATC FWD** to see T01 change to T02. The fork enters the groove of the holder, the head lifts, the carousel turns, the head takes the next tool and the carousel moves back to the left. Stop anywhere with **FEED HOLD** and continue with **CYCLE START**.
 
-形状は Haas の [20 本用工具交換装置の分解図](https://haascnc.com/content/dam/haascnc/en/service/diagrams/exploded-view-diagrams/umbrella-tool-changer---20-pocket---40-taper.pdf) を参考にした近似です。各部のすき間や動作時間はシミュレーター用の値です。
+The shape approximates the Haas [20-pocket umbrella tool changer diagram](https://haascnc.com/content/dam/haascnc/en/service/diagrams/exploded-view-diagrams/umbrella-tool-changer---20-pocket---40-taper.pdf). Clearances and timing are values of this simulator.
 
-### 補正を設定する
+### Set offsets
 
-1. **OFFSET** を押し、工具またはワークのタブを選びます。表のセルをクリックするか、矢印キーで選択します。
-2. 数値を入力して **ENTER** または **F1** で置き換えます。長さ、直径、摩耗量、座標の入力と表示は mm です。
-3. ワーク補正の軸を選び **PART ZERO SET** を押すと、現在位置をその軸の原点に設定します。Z では有効な工具長補正を差し引きます。
-4. **TOOL OFFSET MEASURE** では、現在の機械 Z から使用中のワーク原点 Z を引いた値を選択行の工具長に登録します。プローブの自動測定は行いません。
+1. Press **OFFSET** and choose the tool or work tab. Click a cell or move to it with the arrow keys.
+2. Type a number and press **ENTER** or **F1** to replace the value. Lengths, diameters, wear and coordinates are in mm.
+3. Select an axis of a work offset and press **PART ZERO SET** to make the current position its zero. For Z the active tool length is subtracted.
+4. **TOOL OFFSET MEASURE** stores the current machine Z minus the Z of the active work offset as the tool length. There is no probing.
 
-径補正の例は `O01004.nc` です。**OFFSET → Tool Offsets** の T03 行で、Dia の右側の Wear を変更して **F3** の経路を確認します。選択した D 番号の直径と径摩耗量の和を 2 で割って補正量にします。工具長は Length とその右の Wear の和です。
+`O01004.nc` shows cutter compensation. In **OFFSET → Tool Offsets**, change the Wear to the right of Dia for T03 and compare the path with **F3**. The compensation is half the sum of diameter and diameter wear of the D number. The tool length is the sum of Length and the Wear next to it.
 
-## 3. プログラムを管理する
+## 3. Manage programs
 
-左下のファイル名または **F1** で選択・新規作成・読み込み、鉛筆または **F2** で編集できます。入力したコードの構文と移動範囲を確認し、エラー行をクリックするとその行を選択します。修正途中のファイルも保存できますが、実行前に再チェックされます。
+Click the file name at the bottom left or press **F1** to select, create or import a program. Use the pencil or **F2** to edit. The editor checks the syntax and travel and selects the line of an error when you click it. You can save an unfinished file. It is checked again before it runs.
 
-- UTF-8 テキストを 512 KiB まで読み込めます。ファイル選択の拡張子は `.nc`、`.tap`、`.cnc`、`.ngc`、`.gcode`、`.txt` です。
-- **LIST PROGRAM** では矢印で選び、**SELECT PROGRAM** で読み込みます。**EDIT** では **INSERT** で次行に挿入、**ALTER** で置換、**DELETE** で行削除、**UNDO** で直前の編集を取り消します。
-- エディターでサンプルを保存するとコピーを作ります。利用者が保存したファイルは同じブラウザのローカルストレージに残ります。プライベートモードや単体 HTML の保存可否はブラウザ設定に依存します。サンプルに対する操作盤のキー編集、MDI、軸位置、補正、加工結果は再読み込みで初期化されます。
-- 保存したプログラムは一覧から削除できます。NC テキストを外部サービスに送信する機能や、実機への転送機能はありません。
+- UTF-8 text up to 512 KiB, with the extensions `.nc`, `.tap`, `.cnc`, `.ngc`, `.gcode` and `.txt`.
+- In **LIST PROGRAM**, choose with the arrows and press **SELECT PROGRAM**. In **EDIT**, **INSERT** adds a line after the current one, **ALTER** replaces it, **DELETE** removes it and **UNDO** restores the last edit.
+- Saving a sample in the editor makes a copy. Your files stay in the local storage of the browser. Private windows and the single-file version depend on the browser settings. Panel edits to samples, MDI, axis positions, offsets and cuts reset when you reload.
+- You can delete saved programs from the list. Programs are never sent to an outside service or a real machine.
 
-## 4. 停止と復帰
+## 4. Stops and recovery
 
-| 状態 | 復帰方法 |
+| State | Recovery |
 | --- | --- |
-| ドアを開けた | 仮想機械の送り、主軸、クーラントが停止します。ドアが閉まりきってから **CYCLE START** を押します。自動再開はありません |
-| 非常停止 | 赤いボタンでラッチを解除し、**RESET**。電源を再投入した場合は原点復帰も必要です |
-| アラーム | **ALARMS** で原因と行番号を確認し、**RESET** で解除します。コードや補正を修正してから再実行します |
-| 途中で中止 | **RESET** は運転を中止します。軸位置、装着工具、補正値、切削結果は保持します |
-| 新しい材料 | 3D 画面の **段取り** で、**バイスを開く → 交換して固定**。原点と工具補正は保持されます |
-| 最初から試す | 非常停止やアラームを解除して **RESET** の後、**設定 → 機械とワークを初期状態に戻す**。軸、工具、補正、加工数、バイス、材料が初期化され、プログラムと MDI は保持されます |
+| Door opened | Feed, spindle and coolant stop. Press **CYCLE START** after the door has closed fully. Nothing restarts by itself |
+| Emergency stop | Release the red button, then press **RESET**. After switching the power off and on you must also home the axes |
+| Alarm | Read the cause and line in **ALARMS** and press **RESET**. Correct the code or offset before running again |
+| Stopped halfway | **RESET** ends the program. Axis positions, the mounted tool, offsets and cuts remain |
+| New stock | **Setup → Open vise → Replace and clamp**. Work zeros and tool offsets remain |
+| Start over | Clear any stop or alarm, press **RESET**, then **Settings → Restore machine and workpiece**. Axes, tool, offsets, part count, vise and stock are reset. Programs and MDI remain |
 
-## 5. 対応する NC 指令
+## 5. Supported NC codes
 
-[Haas の G コード資料](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---g-codes.html) と [NGC ミル取扱説明書](https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator%27s-manual---2025.pdf) を参考にした部分実装です。1 行に 1 ブロック、M コードは 1 個までです。丸括弧内のコメントとセミコロン以降の文字は無視します。先頭の O 番号、N 番号、単独の % を読めます。
+A partial implementation based on the Haas [G-code pages](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---g-codes.html) and the [NGC mill operator's manual](https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator%27s-manual---2025.pdf). One block per line with at most one M code. Comments in parentheses and text after a semicolon are ignored. A leading O number, N numbers and a single % are accepted.
 
-| 指令 | 実装範囲 |
+| Code | Scope |
 | --- | --- |
-| G00 / G01 | 早送り、直線補間。G94 の毎分送り |
-| G02 / G03 | 時計回り・反時計回り。G17 / G18 / G19、始点基準 IJK、正負 R、全円、ヘリカル補間 |
-| G04 | P の整数表記はミリ秒、小数点を含む表記は秒 |
-| G20 / G21 | インチ・ミリ入力。内部座標、画面、補正表は mm 系 |
-| G28 / G53 | 中間点を経由する原点復帰、ブロック単位の機械座標指定 |
-| G40 / G41 / G42 | 工具径補正の解除、左、右。D01〜D20、G17・一定 Z、G01 による進入と退出、直線・円弧輪郭に限定 |
-| G43 / G49 | H 番号による工具長補正と解除。工具交換時は工具と同じ H 番号に設定 |
-| G54〜G59 | 個別のワーク座標系 |
-| G80 / G81 / G82 / G83 | 解除、穴あけ、ドウェル付き穴あけ、Q によるステップ送り。G17 の Z 軸方向。G98 / G99 と L に対応 |
-| G90 / G91 | 絶対・増分指令 |
-| M00 / M01 / M02 / M30 | プログラム停止、選択停止、終了 |
-| M03 / M04 / M05 | 主軸正転、逆転、停止。S は rpm |
-| M06 / M08 / M09 | T 番号で工具交換、クーラントの入・切 |
+| G00 / G01 | Rapid and linear interpolation, feed per minute (G94) |
+| G02 / G03 | Clockwise and counterclockwise arcs in G17, G18 and G19, IJK from the start point, positive and negative R, full circles and helices |
+| G04 | An integer P is in milliseconds, a P with a decimal point in seconds |
+| G20 / G21 | Inch and mm input. Internal coordinates, screens and offsets stay in mm |
+| G28 / G53 | Home through an intermediate point, machine coordinates for one block |
+| G40 / G41 / G42 | Cutter compensation off, left, right. D01 to D20, G17 at constant Z, G01 for entry and exit, lines and arcs only |
+| G43 / G49 | Tool length compensation with an H number, and cancel. A tool change selects the H number of the tool |
+| G54 to G59 | Separate work coordinate systems |
+| G80 / G81 / G82 / G83 | Cancel, drill, drill with dwell and peck drill with Q along Z in G17, with G98, G99 and L |
+| G90 / G91 | Absolute and incremental |
+| M00 / M01 / M02 / M30 | Stop, optional stop, end |
+| M03 / M04 / M05 | Spindle forward, reverse, stop. S is in rpm |
+| M06 / M08 / M09 | Tool change with a T number, coolant on, off |
 
-工具径補正では内側の経路を交点で切り詰め、外側を円弧でつなぎます。補正量より短い進入・退出や、工具が収まらない内側の円弧はアラームになります。補正区間は同じプログラム内で G40 などにより閉じます。全経路の自己干渉や実機の設定別の先読み動作は再現しません。
+Cutter compensation trims inside corners at the intersection and joins outside corners with an arc. An entry or exit shorter than the offset, or an inside arc the tool does not fit into, raises an alarm. Close every compensated section with G40 in the same program. Self-intersection of the whole path and the look-ahead settings of a real control are not reproduced.
 
-## 6. モデルの限界
+## 6. Limits of the model
 
-- 機械外装、バイス、工具交換機構は公開情報から作成した近似形状です。各部品の干渉や正確なストローク端の形状は保証しません。3 軸構成にない回転軸、追加クーラント、独自オプションは操作できません。**RECOVER** は診断表示を開きます。
-- ワークは XY 方向に最大 0.25 mm 間隔の高さ場です。各辺の端と中心に格子点が来るように間隔を調整します。平面、ドリル先端、ボール先端の掃引から表面を更新します。アンダーカット、工具のたわみ、摩耗の進行、切削力、熱、切りくずや流体の物理挙動は扱いません。
-- 移動範囲を事前に検査し、実行中は主軸停止中・早送り中の材料への進入と、バイス・テーブルの簡易領域との接触を検出します。ホルダーや機械全体を含む衝突検査はありません。GRAPHICS では実行時の接触検出をしません。
-- マクロ、変数、サブプログラム、タップ、プローブ、複数プログラムの連続実行、実機の全設定やアラーム番号には対応しません。未対応の G / M コードやアドレスは該当行のエラーとして表示します。
+- The enclosure, vise and tool changer approximate published information. Clearances between parts and the exact shape at the end of travel are not guaranteed. Rotary axes, extra coolant and options have no function. **RECOVER** opens the diagnostic display.
+- The part is a height field with a grid of at most 0.25 mm in X and Y, adjusted so that grid points lie on the edges and the center. Flat, drill and ball tips sweep it. Undercuts, deflection, wear, forces, heat and the physics of chips and coolant are not modeled.
+- Travel is checked before the start. While running, the simulator detects entering the material in rapid or with a stopped spindle, and contact with simplified vise and table zones. There is no collision check for the holder or the whole machine, and none in GRAPHICS.
+- On the VF-2, macros, variables, subprograms, tapping, probing, program chaining and the full settings and alarm numbers of a real machine are not supported. Unsupported codes are reported on their line. The [i-CUT 4000](fanuc-31i.md) supports subprograms and rigid tapping.

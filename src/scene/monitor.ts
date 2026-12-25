@@ -1,6 +1,6 @@
 import type { Controller } from '../cnc/controller'
 import { activeCodes } from '../cnc/planner'
-import { AXES, clock, fmt, pad, TOOLS } from '../cnc/machine'
+import { AXES, clock, fmt, pad } from '../cnc/machine'
 import {
   cursorKeys,
   displayKeys,
@@ -19,6 +19,7 @@ export type MachineState = Controller & {
   readonly fileName: string
   readonly cursor: number
   readonly input: string
+  readonly screenState: string
 }
 
 // The small in-scene monitor reads the same values as the large interactive
@@ -94,7 +95,7 @@ export function cabinetMonitor() {
       .forEach((code, i) => text(code, 274, 80 + 20 * i, 17))
     text('T' + pad(s.modal.tool), 450, 82, 22)
     text('H' + pad(s.modal.h), 450, 108)
-    const t = TOOLS[s.modal.tool - 1]
+    const t = s.spec.tools[s.modal.tool - 1]
     if (t) {
       text(t.kind, 450, 138, 16, '#1c283e', 94)
       text('Ø ' + t.diameter, 450, 165)

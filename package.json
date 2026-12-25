@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Browser-based VF-2 mill and CNC pendant simulator with Three.js",
+  "description": "Browser-based VF-2 and i-CUT 4000 machining center simulator with Haas-style and FANUC-style controls",
   "engines": {
     "node": ">=22.14.0"
   },

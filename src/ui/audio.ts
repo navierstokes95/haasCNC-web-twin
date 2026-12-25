@@ -1,7 +1,7 @@
-import type { Pendant } from '../panel/pendant'
+import type { Operator } from '../panel/operator'
 
 // Entirely synthesized locally and initialized only on a user gesture.
-export function setupAudio(s: Pendant) {
+export function setupAudio(s: Operator) {
   let audio: AudioContext | undefined
   let gain: GainNode, spin: OscillatorNode, teeth: OscillatorNode
   let last = ''

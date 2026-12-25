@@ -1,4 +1,4 @@
-export type Mode = 'MEM' | 'EDIT' | 'MDI' | 'JOG' | 'ZERO' | 'LIST'
+export type Mode = 'MEM' | 'EDIT' | 'MDI' | 'JOG' | 'ZERO' | 'LIST' | 'HND' | 'RAPID'
 export type Display =
   'program' | 'position' | 'offset' | 'current' | 'alarms' | 'diagnostic' | 'setting' | 'graphics' | 'list'
 export type Status = 'ready' | 'run' | 'hold' | 'complete' | 'alarm' | 'off' | 'estop' | 'unhomed'

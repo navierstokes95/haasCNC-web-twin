@@ -1,13 +1,11 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { enclosure } from './enclosure'
-import { interior, table } from './table'
-import { spindle } from './spindle'
+import { models } from './build'
 import { studio } from './studio'
 import { previewLines } from './toolpath'
 import { chips } from './chips'
 import { group, ring } from './parts'
-import { VF2, TOOLS, clamp, type Point } from '../cnc/machine'
+import { clamp, type Point } from '../cnc/machine'
 import type { MachineState } from './monitor'
 import type { View } from '../cnc/types'
 import type { Plan } from '../cnc/planner'
@@ -34,7 +32,7 @@ export function createWorld(
   renderer.toneMapping = T.NeutralToneMapping
   renderer.toneMappingExposure = 1.03
   const canvas = renderer.domElement
-  canvas.setAttribute('aria-label', '立形マシニングセンタの 3D ビュー')
+  canvas.setAttribute('aria-label', '3D view of the vertical machining center')
   host.prepend(canvas)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(30, 1, 2, 29000)
@@ -49,13 +47,14 @@ export function createWorld(
   controls.target.set(0, 1180, 0)
   const studioScene = studio(scene, renderer, software)
   const body = group(scene)
-  const outer = enclosure(body)
+  const model = models[s.spec.id]
+  const outer = model.outer(body)
   const inside = group(body)
-  const auger = interior(inside)
-  const work = table(inside, s.stock)
+  const auger = model.interior(inside)
+  const work = model.table(inside, s.stock)
   const overhead = group(inside)
-  const head = spindle(overhead)
-  const path = previewLines(work.slide)
+  const head = model.head(overhead)
+  const path = previewLines(work.slide, s.spec)
   const updateChips = chips(work.slide)
   let drifting = false
   const indicator = ring(
@@ -113,6 +112,7 @@ export function createWorld(
       s.work.x,
       s.work.y,
       s.work.z,
+      s.screenState,
     ].join()
     if (state !== renderedState || s.source !== lastSource) dirty = true
     lastSource = s.source
@@ -146,20 +146,20 @@ export function createWorld(
 
   function preset() {
     const p = s.physical
-    const stockY = VF2.tableHeight + s.stock.top
+    const stockY = s.spec.tableHeight + s.stock.top
     const offset = new T.Vector3()
     const target = new T.Vector3()
     let v, h
     if (view === 'machine') {
-      offset.set(0.42, 0.246, 1)
-      target.set(-21, 1145, 0)
-      v = 2810
-      h = 3030
+      offset.set(...model.machine.offset)
+      target.set(...model.machine.target)
+      v = model.machine.height
+      h = model.machine.width
     } else if (view === 'inside') {
-      offset.set(0.46, 0.37, 1)
-      target.set(0, 1067, 0)
-      v = 905
-      h = 1400
+      offset.set(...model.inside.offset)
+      target.set(...model.inside.target)
+      v = model.inside.height
+      h = model.inside.width
     } else if (view === 'tool') {
       offset.set(0.4, 0.51, 1)
       target.set(-p.x * 0.57, stockY + 23, p.y * 0.57)
@@ -302,8 +302,8 @@ export function createWorld(
     orientation()
     for (const l of studioScene.lights) l.visible = s.light && s.powered
     indicator.visible = view === 'top' && !points && !s.toolChange && !!s.modal.tool
-    indicator.position.y = VF2.tableHeight + s.stock.top + 1
-    indicator.scale.setScalar((TOOLS[s.modal.tool - 1]?.diameter ?? 12) * 0.5)
+    indicator.position.y = s.spec.tableHeight + s.stock.top + 1
+    indicator.scale.setScalar((s.spec.tools[s.modal.tool - 1]?.diameter ?? 12) * 0.5)
     outer.update(s)
     work.update(s)
     drifting = updateChips(s, interval)

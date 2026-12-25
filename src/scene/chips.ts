@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { Controller } from '../cnc/controller'
-import { TOOLS, clamp, VISE } from '../cnc/machine'
+import { clamp, VISE } from '../cnc/machine'
 import { finishes } from './materials'
 import { metal } from './parts'
 
@@ -44,7 +44,7 @@ export function chips(parent: T.Group) {
         const chip = particles[next]
         next = (next + 1) % capacity
         const a = next * 2.4
-        const r = TOOLS[s.modal.tool - 1].diameter * 0.5
+        const r = s.spec.tools[s.modal.tool - 1].diameter * 0.5
         chip.x0 = chip.x = p.x + Math.cos(a) * r
         chip.y = s.stock.top + 0.2
         chip.z0 = chip.z = -p.y + Math.sin(a) * r

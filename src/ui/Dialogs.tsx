@@ -12,27 +12,26 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { type Pendant } from '../panel/pendant'
-import { KeypadView } from '../panel/Controls'
-import { Screen } from '../panel/Screen'
+import type { Operator } from '../panel/operator'
+import { machineOf } from '../machines'
 import { programTitle } from '../cnc/programs'
-import { MAX_CHARS, planProgram, ProgramError } from '../cnc/planner'
+import { MAX_CHARS, ProgramError } from '../cnc/planner'
 import { clock } from '../cnc/machine'
 import { Setup } from './Setup'
 import './dialogs.css'
 
-type Props = { s: Pendant }
-export async function importFile(s: Pendant, file: File) {
+type Props = { s: Operator }
+export async function importFile(s: Operator, file: File) {
   if (s.locked) return
-  if (file.size > MAX_CHARS) return s.inform('上限は 512 KiB です')
+  if (file.size > MAX_CHARS) return s.inform('The limit is 512 KiB')
   try {
     const text = (await file.text()).replace(/\r\n?/g, '\n').trim()
-    if (!text || /\x00|\uFFFD/.test(text)) return s.inform('UTF-8 の NC テキストを指定してください')
+    if (!text || /\x00|\uFFFD/.test(text)) return s.inform('Choose an NC text file in UTF-8')
     if (s.active) return
     s.tempFile = { name: file.name, text }
     s.open('editor')
   } catch {
-    s.inform('ファイルを読み込めませんでした')
+    s.inform('The file could not be read')
   }
 }
 function Programs({ s }: Props) {
@@ -44,9 +43,7 @@ function Programs({ s }: Props) {
   }
   return (
     <>
-      <p className="modal-intro">
-        プログラムを選ぶと MEMORY に読み込みます。実行には CYCLE START を押してください。
-      </p>
+      <p className="modal-intro">Selecting a program loads it into memory. Press CYCLE START to run it.</p>
       <div className="program-library">
         {s.library.map((program, i) => (
           <div key={i} className={'library-row ' + (i === s.index ? 'current' : '')}>
@@ -54,12 +51,12 @@ function Programs({ s }: Props) {
               <FileCode2 />
               <span>
                 <b>{program.name}</b>
-                <span>{programTitle(program.text) || 'NC プログラム'}</span>
+                <span>{programTitle(program.text) || 'NC program'}</span>
               </span>
               {s.index === i && (
                 <small>
                   <Check size={14} />
-                  選択中
+                  Selected
                 </small>
               )}
               <ChevronRight size={17} />
@@ -67,8 +64,8 @@ function Programs({ s }: Props) {
             {i >= s.samples.length && (
               <button
                 disabled={s.active}
-                title="削除"
-                aria-label={program.name + ' を削除'}
+                title="Delete"
+                aria-label={'Delete ' + program.name}
                 onClick={() => {
                   s.setMode('LIST')
                   s.listIndex = i
@@ -88,20 +85,20 @@ function Programs({ s }: Props) {
           className="secondary"
           disabled={s.active}
           onClick={() => {
-            s.tempFile = { name: 'O00001.nc', text: '%\nO00001\nG90 G21 G54\n\nM30\n%' }
+            s.tempFile = machineOf(s).newProgram(s)
             s.open('editor')
           }}
         >
           <FilePlus2 />
-          新規作成
+          New program
         </button>
         <button className="primary" disabled={s.active} onClick={() => file.current?.click()}>
           <Upload />
-          ファイルから読み込む
+          Import a file
         </button>
       </div>
       {s.active && (
-        <p className="message-note">一時停止中です。選択を変更するには RESET で運転を終了してください。</p>
+        <p className="message-note">The program is held. Press RESET to end it before selecting another.</p>
       )}
       {s.notice && <p className="message-note">{s.notice}</p>}
     </>
@@ -118,8 +115,9 @@ function Editor({ s }: Props) {
   const lines = useRef<HTMLDivElement>(null)
   const check = useMemo(() => {
     try {
-      const p = planProgram(value, s)
-      return { ok: true, msg: p.blocks.length + ' ブロック · 標準時間 ' + clock(p.seconds), line: 0 }
+      const p = s.compile(value)
+      if (p.fault) throw p.fault
+      return { ok: true, msg: p.blocks.length + ' blocks · nominal time ' + clock(p.seconds), line: 0 }
     } catch (e) {
       if (e instanceof ProgramError)
         return { ok: false, msg: 'L' + (e.line + 1) + ' · ' + e.message, line: e.line }
@@ -155,7 +153,7 @@ function Editor({ s }: Props) {
   return (
     <>
       <label className="file-name">
-        ファイル名
+        File name
         <input value={name} disabled={!copy} onChange={(e) => setName(e.target.value)} maxLength={96} />
       </label>
       <div className="editor">
@@ -172,7 +170,7 @@ function Editor({ s }: Props) {
           wrap="off"
           autoFocus
           spellCheck={false}
-          aria-label="Gコード"
+          aria-label="G-code"
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
               e.preventDefault()
@@ -197,12 +195,12 @@ function Editor({ s }: Props) {
         {check.msg}
       </button>
       <p className="modal-intro">
-        {mdi ? 'MDI の内容を置き換えます。' : 'このブラウザ内に保存します。'}{' '}
-        構文と軸範囲の確認は、実機での加工可否を保証しません。
+        {mdi ? 'This replaces the MDI contents.' : 'Saved in this browser.'} The syntax and travel check does
+        not prove a program for a real machine.
       </p>
       <div className="dialog-actions">
         <button className="secondary" onClick={() => s.close()}>
-          キャンセル
+          Cancel
         </button>
         <button
           className="primary"
@@ -210,7 +208,7 @@ function Editor({ s }: Props) {
           onClick={submit}
         >
           <Check />
-          {mdi ? 'MDI に反映' : copy ? '新規保存して選択' : '保存して選択'}
+          {mdi ? 'Apply to MDI' : copy ? 'Save as new and select' : 'Save and select'}
         </button>
       </div>
     </>
@@ -218,11 +216,11 @@ function Editor({ s }: Props) {
 }
 function Settings({ s }: Props) {
   const options = [
-    ['運転開始時に加工部を表示', s.autoCamera],
-    ['工具経路を重ねて表示', s.showPath],
-    ['機内照明', s.light],
-    ['操作音・主軸音', s.sound],
-    ['3D 上に座標を表示', s.showControls],
+    ['Zoom to the tool when a program starts', s.autoCamera],
+    ['Show the toolpath in 3D', s.showPath],
+    ['Interior light', s.light],
+    ['Key and spindle sounds', s.sound],
+    ['Show coordinates in the 3D view', s.showControls],
   ] as const
   return (
     <>
@@ -244,128 +242,39 @@ function Settings({ s }: Props) {
           </button>
         ))}
       </div>
-      <p className="modal-intro">ワークの交換とバイスの開閉は、3D 画面の「段取り」から行えます。</p>
-      {!s.canRestore && <p className="message-note">機械を復帰して RESET を押すと初期化できます。</p>}
+      <p className="modal-intro">Change the workpiece and operate the vise with Setup in the 3D view.</p>
+      {!s.canRestore && (
+        <p className="message-note">Recover the machine and press RESET before restoring it.</p>
+      )}
       <button className="secondary" disabled={!s.canRestore} onClick={() => s.open('restore')}>
         <RotateCcw />
-        機械とワークを初期状態に戻す
+        Restore machine and workpiece
       </button>
       <p className="modal-intro">
-        独立した教育用シミュレーターです。実機接続・加工条件の検証には対応していません。
+        This is an independent training simulator. It does not connect to a real machine or verify cutting
+        conditions.
       </p>
     </>
   )
 }
-const instructions = [
-  [
-    'サンプルを実行',
-    [
-      [
-        '開始',
-        '左下の再生ボタンか、操作盤の緑色の CYCLE START を押します。初期状態は電源オン・原点復帰済みです。',
-      ],
-      [
-        '一時停止',
-        'FEED HOLD で送りを止めます。主軸は回転を続け、CYCLE START で再開します。RESET は実行を中止します。',
-      ],
-      ['非常停止', '赤い非常停止ボタンを押すと主軸も止まります。再度押して解除し、RESET で復帰します。'],
-      ['観察', 'ドラッグで回転、右ドラッグで平行移動、ホイールでズーム。視点ボタンで構図を戻せます。'],
-      [
-        '段取り',
-        '3D 画面の「段取り」で寸法と材質を選び、「バイスを開く」→「交換して固定」の順に押します。加工結果を残して締め直す場合は「バイスを閉じる」を押します。原点や工具補正は変わりません。',
-      ],
-      [
-        '加工面の測定',
-        '停止中に上面の定規ボタンを押し、ワーク上で2点を選択。元の素材上面中心を基準に、最大 0.25 mm 間隔の格子から座標と深さを読みます。',
-      ],
-      ['電源再投入', 'POWER OFF → POWER ON の後はドアを閉じ、POWER UP で全軸を原点に戻します。'],
-      [
-        'やり直し',
-        'RESET は軸位置と切削結果を保持します。最初から試すには、設定で「機械とワークを初期状態に戻す」を選びます。',
-      ],
-    ],
-  ],
-  [
-    'ジョグと補正',
-    [
-      [
-        '手動送り',
-        'HANDLE JOG でモードを切り替えます。±X・±Y・±Z を押して軸を選び、ハンドルをドラッグして送ります。軸キーの長押しも使えます。',
-      ],
-      [
-        '目盛り',
-        'HANDLE JOG の右4キーは左から 0.001 / 0.01 / 0.1 / 1 mm です。JOG LOCK は再度押すか FEED HOLD で解除します。',
-      ],
-      [
-        '座標と補正',
-        'POSITION で座標表、OFFSET で工具長・ワーク補正を表示。セルを選び、数値と ENTER で設定します。初期 G54 は素材上面の中心です。',
-      ],
-      [
-        '工具径補正',
-        'G41 / G42 の D 番号に対応する Dia と右端の Wear が経路に反映されます。サンプル O01004 では T03 の値を使います。',
-      ],
-      [
-        '測定',
-        'ワーク補正の対象セルで PART ZERO SET、工具補正では TOOL OFFSET MEASURE で現在位置を登録します。工具の実寸は固定です。',
-      ],
-    ],
-  ],
-  [
-    '編集・手動入力',
-    [
-      [
-        'プログラム',
-        '左下のファイル名から選択・新規作成・読み込みができます。鉛筆で編集します。読み込みだけでは動きません。',
-      ],
-      [
-        'MDI',
-        'MDI を押し、例として G90 G00 X20 Y10 を入力。ENTER で行を追加し、CYCLE START で実行します。ERASE PROGRAM で消去できます。',
-      ],
-      [
-        'EDIT',
-        'カーソルで行を選び、入力して INSERT で次行に挿入、ALTER で置換。DELETE で行削除、UNDO で復元します。MEMORY で運転に戻ります。',
-      ],
-      [
-        '経路確認',
-        'GRAPHICS → CYCLE START で液晶上に描画します。PROGRAM で戻ります。SINGLE BLOCK で1行ずつ進めます。',
-      ],
-      [
-        '保存先',
-        'エディターで保存したプログラムはブラウザのローカルストレージに保存します。サンプルへのキー編集と MDI は一時的です。',
-      ],
-    ],
-  ],
-  [
-    'ショートカット',
-    [
-      ['Ctrl / ⌘ + Enter', 'CYCLE START'],
-      ['Space', 'FEED HOLD（運転中）'],
-      ['Esc', 'RESET / ダイアログを閉じる'],
-      ['Shift + Esc', '非常停止'],
-      ['↑ ↓ ← →', 'カーソル移動。ジョグ時は X / Y 軸送り'],
-      ['PageUp / PageDown', 'ページ移動。ジョグ時は Z 軸送り'],
-      ['F1 / F2', 'プログラム一覧 / エディター'],
-      ['F3 / F4', '工具経路 / 画面拡大'],
-    ],
-  ],
-] as const
-
 const legalDocuments = [
-  ['project-license', 'MIT License', '独自のコード・文書・サンプル NC'],
-  ['trademark-notice', '商標と第三者の権利', 'Trademarks and third-party rights'],
-  ['third-party-notices', '第三者ライセンス', 'ライブラリ・アイコン・フォント'],
+  ['project-license', 'MIT License', 'Original code, documents and sample NC'],
+  ['trademark-notice', 'Trademarks and third-party rights', 'Names, logos and machine designs'],
+  ['third-party-notices', 'Third-party licenses', 'Libraries, icons and fonts'],
 ] as const
 
 function Licenses() {
   return (
-    <section className="licenses" aria-label="ライセンス">
+    <section className="licenses" aria-label="Licenses">
       <p>
-        独自のコード・文書・サンプル NC は MIT ライセンスで無償提供しています。
-        商用利用、改変、再配布が可能です。全部または重要な部分の複製には、著作権表示と許諾文を残してください。
+        The original code, documents and sample NC programs are free under the MIT License. You may use,
+        modify and redistribute them, including commercially. Keep the copyright and permission notices with
+        copies or substantial portions.
       </p>
       <p>
-        Haas を含む第三者の商標、ロゴ、保護される機械外観や画面デザインの権利は含まれません。
-        他社向けに利用するときは、独自の素材や利用許諾を得た素材への置き換えを推奨します。
+        Trademarks, logos, protected machine designs and screen designs of Haas, Hyundai WIA, FANUC and other
+        third parties are not included. When adapting this for another company, use original or licensed
+        material.
       </p>
       {legalDocuments.map(([id, title, description]) => (
         <details key={id}>
@@ -382,13 +291,14 @@ function Licenses() {
   )
 }
 
-function Help() {
+function Help({ s }: Props) {
   const [tab, choose] = useState(0)
+  const instructions = machineOf(s).guide
   const section = instructions[tab]
   return (
     <>
       <div className="guide-tabs">
-        {[...instructions.map(([name]) => name), 'ライセンス'].map((name, i) => (
+        {[...instructions.map(([name]) => name), 'Licenses'].map((name, i) => (
           <button key={i} aria-pressed={tab === i} onClick={() => choose(i)}>
             {name}
           </button>
@@ -407,22 +317,23 @@ function Help() {
         <Licenses />
       )}
       <p className="modal-intro">
-        Haas VF-2 を参考に独立開発した学習用シミュレーターです。Haas Automation, Inc.
-        との提携はなく、同社の公認も受けていません。 対応する G
-        コードは一部に限られ、干渉判定と材料除去は簡易モデルです。実機の安全確認や加工の検証には使えません。
+        This training simulator was developed independently. Haas Automation, Hyundai WIA and FANUC are not
+        affiliated with it and have not endorsed it. Only part of the G-code set is supported, and collision
+        checks and material removal are simplified. Do not use it to check the safety of a real machine or to
+        prove a program.
       </p>
     </>
   )
 }
 function Expanded({ s }: Props) {
-  const actions = ['PROGRAM', 'POSITION', 'OFFSET', 'CURRENT COMMANDS', 'GRAPHICS', 'ALARMS', 'SETTING']
+  const { Screen, displayKeys } = machineOf(s)
   return (
     <>
-      <div className="expanded-lcd">
+      <div className={'expanded-lcd expanded-' + s.spec.id}>
         <Screen s={s} expanded />
       </div>
       <div className="expanded-keys">
-        {actions.map((name) => (
+        {displayKeys.map((name) => (
           <button key={name} onClick={() => s.press(name)}>
             {name}
           </button>
@@ -430,7 +341,7 @@ function Expanded({ s }: Props) {
       </div>
       <div className="dialog-actions">
         <button className="secondary danger" onClick={() => s.press('EMERGENCY STOP')}>
-          {s.emergency ? '停止解除' : '非常停止'}
+          {s.emergency ? 'Release stop' : 'Emergency stop'}
         </button>
         <button className="secondary" onClick={() => s.press('RESET')}>
           <RotateCcw />
@@ -454,10 +365,10 @@ function Confirm({ s }: Props) {
     restore = s.dialog === 'restore'
   const name = s.mode === 'MDI' ? 'MDI' : s.library[s.listIndex]?.name
   const message = restore
-    ? '軸位置、工具、補正値、加工数、バイスと材料を初期状態に戻します。選択中のプログラム、保存済みファイル、MDI の内容は保持します。'
+    ? 'This restores the axis positions, tools, offsets, part count, vise and stock. The selected program, saved files and MDI contents are kept.'
     : release
-      ? '主軸から T' + s.modal.tool + ' を取り外しますか？'
-      : name + ' を消去しますか？'
+      ? 'Remove T' + s.modal.tool + ' from the spindle?'
+      : 'Erase ' + name + '?'
   const execute = () => {
     if (restore) return s.restore()
     if (erase) return s.erase()
@@ -472,26 +383,30 @@ function Confirm({ s }: Props) {
       <p className="confirm-message">{message}</p>
       <div className="dialog-actions">
         <button className="secondary" onClick={() => s.close()}>
-          キャンセル
+          Cancel
         </button>
         <button className="primary" disabled={restore && !s.canRestore} onClick={execute}>
-          {restore ? '初期状態に戻す' : release ? '取り外す' : '消去する'}
+          {restore ? 'Restore' : release ? 'Remove' : 'Erase'}
         </button>
       </div>
     </>
   )
 }
+function Keypad({ s }: Props) {
+  const { Keypad: View } = machineOf(s)
+  return <View s={s} />
+}
 const titles = {
-  keypad: '拡大キー',
-  screen: 'コントロール画面',
-  editor: 'プログラム編集',
-  programs: 'プログラム',
-  settings: '設定',
-  help: '操作ガイド',
-  setup: '段取り',
-  restore: '機械とワークの初期化',
-  erase: 'プログラムの消去',
-  release: '工具の取り外し',
+  keypad: 'Enlarged keys',
+  screen: 'Control screen',
+  editor: 'Program editor',
+  programs: 'Programs',
+  settings: 'Settings',
+  help: 'Guide',
+  setup: 'Setup',
+  restore: 'Restore machine and workpiece',
+  erase: 'Erase program',
+  release: 'Remove tool',
 }
 function Modal({ s, children }: Props & { children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -516,7 +431,7 @@ function Modal({ s, children }: Props & { children: ReactNode }) {
       <div className="modal-body">
         <div className="dialog-title">
           <h2>{titles[s.dialog!]}</h2>
-          <button className="icon-btn" aria-label="閉じる" onClick={() => s.close()}>
+          <button className="icon-btn" aria-label="Close" onClick={() => s.close()}>
             <X size={20} />
           </button>
         </div>
@@ -526,7 +441,7 @@ function Modal({ s, children }: Props & { children: ReactNode }) {
   )
 }
 const dialogs = {
-  keypad: KeypadView,
+  keypad: Keypad,
   editor: Editor,
   programs: Programs,
   settings: Settings,

@@ -633,3 +633,41 @@ main {
   src: url('@fontsource-variable/roboto-condensed/files/roboto-condensed-latin-wght-normal.woff2')
     format('woff2');
 }
+.machine-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.machine-select:has(select:disabled) {
+  cursor: default;
+}
+.machine-select:has(select:disabled) svg {
+  opacity: 0.35;
+}
+.machine-select svg {
+  flex: none;
+}
+.machine-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.machine-select:focus-within {
+  outline: 2px solid #276ed2;
+  outline-offset: 3px;
+}
+.app-header .state {
+  min-width: 0;
+}
+.state i {
+  flex: none;
+}
+.state span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

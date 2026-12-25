@@ -12,6 +12,7 @@ import {
   overrides,
   shifted,
 } from './keys'
+import type { Operator } from './operator'
 import { type Pendant } from './pendant'
 import { type Axis, pad } from '../cnc/machine'
 import { Screen } from './Screen'
@@ -19,7 +20,7 @@ import './controls.css'
 
 type Props = { s: Pendant }
 const scales = Array.from({ length: 100 }, (_, i) => i)
-function Wheel({ s }: Props) {
+export function Wheel({ s }: { s: Operator }) {
   const last = useRef<{ angle: number; fraction: number } | null>(null)
   const jog = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -42,10 +43,10 @@ function Wheel({ s }: Props) {
         <path d="M12 42Q78 -27 148 42" fill="none" stroke="currentColor" strokeWidth="1.25" />
         <path d="M10 44 19 29 25 35ZM150 44 142 29 135 35Z" />
       </svg>
-      <button className="dial-step" aria-label="ジョグ −1目盛" onClick={() => s.rotate(-1)}>
+      <button className="dial-step" aria-label="Jog −1 step" onClick={() => s.rotate(-1)}>
         −
       </button>
-      <button className="dial-step plus" aria-label="ジョグ +1目盛" onClick={() => s.rotate(1)}>
+      <button className="dial-step plus" aria-label="Jog +1 step" onClick={() => s.rotate(1)}>
         +
       </button>
       <div
@@ -53,11 +54,11 @@ function Wheel({ s }: Props) {
         ref={jog}
         role="slider"
         tabIndex={0}
-        aria-label="ジョグハンドル"
+        aria-label="Jog handle"
         aria-valuemin={0}
         aria-valuemax={99}
         aria-valuenow={((s.wheel % 100) + 100) % 100}
-        title="ドラッグ・ホイールで回転"
+        title="Drag or scroll to turn"
         onKeyDown={(e) => {
           if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
             e.preventDefault()
@@ -259,7 +260,7 @@ const screws = [
 
 export function Controls({ s }: Props) {
   return (
-    <div className="case" aria-label="CNC シミュレーター操作盤">
+    <div className="case" aria-label="CNC simulator control panel">
       <div className="metal-face">
         {screws.map(([x, y], i) => (
           <i
@@ -290,12 +291,12 @@ export function Controls({ s }: Props) {
 }
 
 const sections = [
-  { name: 'モード', groups: ['modes'] },
-  { name: '表示', groups: ['display-keys', 'cursor'] },
-  { name: 'ジョグ', groups: ['jogs'] },
-  { name: '文字', groups: ['letters'] },
-  { name: '数字', groups: ['numbers'] },
-  { name: '機能', groups: ['functions', 'overrides'] },
+  { name: 'Modes', groups: ['modes'] },
+  { name: 'Display', groups: ['display-keys', 'cursor'] },
+  { name: 'Jog', groups: ['jogs'] },
+  { name: 'Letters', groups: ['letters'] },
+  { name: 'Numbers', groups: ['numbers'] },
+  { name: 'Functions', groups: ['functions', 'overrides'] },
 ]
 const layouts: Record<string, string[]> = {
   modes: modes.flat(),
@@ -346,7 +347,7 @@ export function KeypadView({ s }: Props) {
       <div className="large-actions">
         {['RESET', 'CYCLE START', 'FEED HOLD', 'EMERGENCY STOP'].map((key) => (
           <button key={key} onClick={() => s.press(key)}>
-            {key === 'EMERGENCY STOP' ? (s.emergency ? '停止解除' : '非常停止') : key}
+            {key === 'EMERGENCY STOP' ? (s.emergency ? 'Release stop' : 'Emergency stop') : key}
           </button>
         ))}
       </div>

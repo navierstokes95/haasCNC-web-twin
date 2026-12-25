@@ -1,8 +1,9 @@
 import * as T from 'three'
-import { tip, TABLE_CENTER } from '../cnc/machine'
+import { tableCenter, tip, type MachineSpec } from '../cnc/machine'
 import type { Plan } from '../cnc/planner'
 
-export function previewLines(parent: T.Group) {
+export function previewLines(parent: T.Group, spec: MachineSpec) {
+  const center = tableCenter(spec)
   const paths = [0xd36a0b, 0x0089d8].map((color, i) => {
     const mat = new T.LineBasicMaterial({
       color,
@@ -28,7 +29,7 @@ export function previewLines(parent: T.Group) {
       for (const s of b.segments) {
         if (s.kind !== 'feed' && s.kind !== 'rapid') continue
         for (const p of [s.from, s.to]) {
-          const q = tip(p, s.tool, TABLE_CENTER)
+          const q = tip(p, s.tool, center, spec)
           coords[Number(s.kind === 'feed')].push(q.x, q.z, -q.y)
         }
       }
