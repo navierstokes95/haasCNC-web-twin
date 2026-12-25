@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Maximize2 } from 'lucide-react'
-import { AXES, clock, DEFAULT_BLANK, fmt, pad, stockOrigin, tip, wcsName, type Point } from '../cnc/machine'
+import { AXES, DEFAULT_BLANK, fmt, pad, stockOrigin, tip, wcsName, type Point } from '../cnc/machine'
 import { programTitle } from '../cnc/programs'
 import { Traces } from '../panel/Traces'
 import { modeNames } from './keys'
@@ -50,9 +50,28 @@ function Axes({ name, value, s, big }: { name: string; value: Point; s: FanucPan
   )
 }
 function Positions({ s }: Props) {
-  const tab = s.screen === 'pos' ? s.tabs.pos : 'all'
+  const tab = s.tabs.pos
   if (tab === 'abs') return <Axes s={s} big name="ABSOLUTE" value={s.absolute} />
   if (tab === 'rel') return <Axes s={s} big name="RELATIVE" value={s.relative} />
+  if (tab === 'mon')
+    return (
+      <div className="f-monitor">
+        {(
+          [
+            ['FEED', s.feed, s.spec.rapid, 'MM/MIN'],
+            ['SPINDLE', s.rpm, s.spec.maxRpm, '/MIN'],
+          ] as const
+        ).map(([label, value, max, unit]) => (
+          <div key={label}>
+            <b>{label}</b>
+            <span>
+              {fmt(value, 0)} {unit}
+            </span>
+            <meter min={0} max={max} value={value} />
+          </div>
+        ))}
+      </div>
+    )
   if (tab === 'hndl')
     return (
       <div className="f-quad">
@@ -61,7 +80,7 @@ function Positions({ s }: Props) {
         <div className="f-note">
           HANDLE AXIS {s.axis.toUpperCase()}
           <br />
-          {s.spec.steps[s.step]} mm / DIV
+          {s.spec.steps[s.step]} MM / DIV
         </div>
       </div>
     )
@@ -76,41 +95,99 @@ function Positions({ s }: Props) {
 }
 function Modal({ s }: Props) {
   const m = s.modal
+  const [motion, plane, distance, feed, unit, comp, length, cycle, back, wcs, exact] = fanucCodes(m)
+  // Same places as on the control. The codes that the simulator does not
+  // process always show their cancelled state.
+  const codes = [
+    [motion, plane, distance, 'G23', feed, unit, comp, length],
+    [cycle, back, 'G50', 'G67', 'G97', wcs, exact, 'G69'],
+    ['G15', 'G40.1', 'G25', 'G160', 'G13.1', 'G50.1', 'G54.2', 'G80.5'],
+  ]
+  const words = [
+    ['F', m.perRev === undefined ? (m.feed ? fmt(m.feed, 0) : '') : fmt(m.perRev, 3)],
+    ['H', m.h ? pad(m.h, 3) : ''],
+    ['D', m.comp ? pad(m.comp.d, 3) : ''],
+    ['T', pad(m.tool, 2)],
+    ['S', m.rpm || ''],
+  ]
   return (
     <div className="f-modal">
       <div className="f-codes">
-        {fanucCodes(m).map((code) => (
-          <span key={code}>{code}</span>
+        {codes.map((list, i) => (
+          <div key={i}>
+            {list.map((code) => (
+              <span key={code}>{code}</span>
+            ))}
+          </div>
         ))}
+        <div className="f-words">
+          {words.map(([label, value]) => (
+            <p key={label}>
+              <i>{label}</i>
+              <span>{value}</span>
+            </p>
+          ))}
+        </div>
+        <div className="f-words">
+          {[
+            ['M', pad(m.spindle > 0 ? 3 : m.spindle < 0 ? 4 : 5)],
+            ['M', m.coolant ? '08' : '09'],
+            ['M', ''],
+            ['SP.T', m.tool],
+            ['PT.T', m.tool],
+          ].map(([label, value], i) => (
+            <p key={i}>
+              <i>{label}</i>
+              <span>{value}</span>
+            </p>
+          ))}
+        </div>
       </div>
-      <div className="f-words">
-        <span>H</span>
-        <b>{m.h ? pad(m.h, 3) : '0'}</b>
-        <span>D</span>
-        <b>{m.comp ? pad(m.comp.d, 3) : '0'}</b>
-        <span>T</span>
-        <b>{pad(m.tool, 2)}</b>
-        <span>M</span>
-        <b>{pad(m.spindle > 0 ? 3 : m.spindle < 0 ? 4 : 5)}</b>
+      <p className="f-tolerance">
+        <i>TOLERANCE</i> 0.000
+      </p>
+      <p className="f-actual">
+        <em>S</em>
+        <b className="f-speed">{s.rpm}</b>
+        <span>
+          <em>OV</em>
+          {s.spindleOverride}
+        </span>
+        <span>
+          <em>LM</em> 0
+        </span>
+      </p>
+    </div>
+  )
+}
+const hms = (seconds: number) => {
+  const n = Math.floor(seconds)
+  return (
+    Math.floor(n / 3600) +
+    'H' +
+    String(Math.floor(n / 60) % 60).padStart(2) +
+    'M' +
+    String(n % 60).padStart(2) +
+    'S'
+  )
+}
+function Counters({ s }: Props) {
+  return (
+    <div className="f-counters">
+      <div className="f-feed-box">
         <span>F</span>
-        <b>{m.perRev === undefined ? fmt(m.feed, 0) : fmt(m.perRev, 3)}</b>
-        <span>S</span>
-        <b>{m.rpm}</b>
+        <b className="f-feed">{fmt(s.feed, 0)}</b>
+        <small>MM/MIN</small>
       </div>
-      <div className="f-actual">
-        <span>
-          ACT.F <b className="f-feed">{fmt(s.feed, 0)}</b> MM/MIN
-        </span>
-        <span>
-          S <b className="f-speed">{s.rpm}</b> /MIN
-        </span>
-        <span>PARTS {s.parts}</span>
-        <span>RUN {clock(s.elapsed || s.lastTime)}</span>
-        <span>CUT {clock(s.cutSeconds)}</span>
-        <span>
-          F {s.feedOverride}% S {s.spindleOverride}%
-        </span>
-      </div>
+      <p>
+        <i>PARTS COUNT</i> <span>{s.parts}</span> <i>OV F</i> <span>{s.feedOverride}</span>
+      </p>
+      <p>
+        <i>RUN TIME</i> <span>{hms(s.elapsed || s.lastTime)}</span>
+      </p>
+      <p>
+        <i>CYCLE TIME</i> <span>{hms(s.cutSeconds)}</span>
+      </p>
     </div>
   )
 }
@@ -410,28 +487,6 @@ function Content({ s }: Props): ReactNode {
       return <Graph s={s} />
   }
 }
-export function SoftKeys({ s }: Props) {
-  const keys = s.powered ? s.softKeys : []
-  return (
-    <div className="f-softkeys">
-      <button aria-label="Soft key return" title="Return to the chapter keys" onClick={() => s.softKey(-1)}>
-        ◀
-      </button>
-      {Array.from({ length: 10 }, (_, i) => (
-        <button
-          key={i}
-          aria-label={'Soft key ' + (keys[i]?.label ?? i + 1)}
-          title={keys[i]?.label}
-          disabled={!keys[i]}
-          onClick={() => s.softKey(i)}
-        />
-      ))}
-      <button aria-label="Soft key continue" title="No further soft keys" disabled>
-        ▶
-      </button>
-    </div>
-  )
-}
 export function FanucScreen({ s, expanded = false }: Props & { expanded?: boolean }) {
   return s.powered ? <Live s={s} expanded={expanded} /> : <div className="f-lcd f-off" />
 }
@@ -452,7 +507,7 @@ function Live({ s, expanded }: Props & { expanded: boolean }) {
   return (
     <div className="f-lcd">
       <div className="f-head">
-        <b>{s.screen === 'pos' ? 'ACTUAL POSITION' : title}</b>
+        <span>{s.screen === 'pos' ? 'ACTUAL POSITION' : title}</span>
         <span className="f-program">
           {s.programLabel} N{pad(sequence, 5)}
         </span>
@@ -467,39 +522,49 @@ function Live({ s, expanded }: Props & { expanded: boolean }) {
         <Modal s={s} />
       </div>
       <div className={'f-right chapter-' + chapter}>
+        {(s.screen === 'pos' || chapter === 'program') && <Counters s={s} />}
         <div className="f-title">{title}</div>
         <div className="f-content">
           <Content s={s} />
         </div>
       </div>
       <div className="f-entry">
-        <b>&gt;</b>
-        <span className="f-input">{s.input.length > 46 ? '…' + s.input.slice(-45) : s.input}</span>
+        <b>A&gt;</b>
+        <span className="f-input">{s.input.length > 25 ? '…' + s.input.slice(-24) : s.input}</span>
         <i />
-        <em>{s.notice || (s.status === 'hold' ? s.holdReason : '')}</em>
         {s.shift && <u>SHIFT</u>}
       </div>
+      <div className="f-notice">{s.notice || (s.status === 'hold' ? s.holdReason : '')}</div>
       <div className="f-status">
-        <b className="f-mode">{modeNames[s.mode]}</b>
-        <span className="f-run">{run}</span>
-        <span>{motion}</span>
-        <span>{fin}</span>
-        <span className={alarm ? 'f-blink' : ''}>{alarm || '***'}</span>
+        <span>
+          <b className="f-mode">{modeNames[s.mode]}</b>
+          {'  '}
+          <span className="f-run">{run}</span> {motion} {fin}
+        </span>
+        <span className={alarm ? 'f-blink' : ''}>{alarm}</span>
         <Clock />
+        <span />
       </div>
       <div className="f-menu">
-        <span>{s.operation ? '<' : ''}</span>
+        <button aria-label="Soft key return" title="Return to the chapter keys" onClick={() => s.softKey(-1)}>
+          {s.operation ? '◀' : ''}
+        </button>
         {Array.from({ length: 10 }, (_, i) => {
           const key = s.softKeys[i]
           return key ? (
-            <button key={i} className={key.on ? 'on' : ''} onClick={() => s.softKey(i)}>
+            <button
+              key={i}
+              aria-label={'Soft key ' + key.label}
+              className={(key.on ? 'on' : '') + (key.label === '(OPRT)' ? ' oprt' : '')}
+              onClick={() => s.softKey(i)}
+            >
               {key.label}
             </button>
           ) : (
             <span key={i} />
           )
         })}
-        <span />
+        <span>+</span>
       </div>
     </div>
   )

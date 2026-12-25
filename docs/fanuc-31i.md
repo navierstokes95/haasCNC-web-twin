@@ -6,7 +6,7 @@ This is an independent training simulator. Hyundai WIA and FANUC have no affilia
 
 ## What is based on what
 
-> **Control model.** The Hyundai WIA brochure for this machine (October 2022) lists a *FANUC 0i Plus* and the *HYUNDAI WIA FANUC i Series – Smart Plus*, not a Series 31i-B Plus. The simulator shows a 31i-B Plus style control because that is what it was made for. Screens, soft keys and parameters on a delivered machine can differ.
+> **Control model.** Photos of a real i-CUT 4000 show a *Series 31i-MODEL B Plus*, and the display and keys here follow them. The Hyundai WIA brochure (October 2022) lists a *FANUC 0i Plus* and a *FANUC i Series – Smart Plus* instead, so other machines of this type can differ.
 
 | Item | Value | Source |
 | --- | --- | --- |
@@ -41,30 +41,36 @@ The tool change always takes 1.0 s, whatever the distance between the pockets. T
 
 ## Operator panel
 
-The arrangement follows the photo in the brochure: display, MDI keys, then the operator panel with the overrides left and right, the axis keys in the middle and the handwheel. It is laid out wider than the real cabinet to fit a computer screen. The 3D machine shows it upright.
+The display, MDI unit and operator panel follow photos of a real machine. There they are stacked in one tall cabinet. On the computer screen the operator panel stands beside the other two, and the 3D machine shows the real arrangement.
 
-**Most key legends cannot be read in the photo.** The labels below are common FANUC and machine-builder names chosen by us. Compare them with your machine:
+**MDI unit.** The key positions come from the photos. The legends of the first two rows (O N G P 7 8 9, X Y Z Q 4 5 6), RESET, ESC, ALTER, INSERT, HELP and PAGE ↑ are readable there. **The other legends are assumed:** the letters from the third row down, the signs, TAB, SHIFT, CTRL, ALT, CAN, DELETE, INPUT, the key that changes the screen half, and the order of the function keys.
 
-- Modes: EDIT, MEM, MDI, HANDLE, JOG, RAPID, ZERO RTN
-- Switches: SBK (single block), BDT (block skip), OPT STOP, DRY RUN, M/C LOCK, Z LOCK
-- Machine: SP CW, SP STOP, SP CCW, COOLANT, WORK LIGHT, CHIP CONV
+**Operator panel.** The key blocks, the red key, the two square buttons, the power buttons, the tool number, the dials and the key switch are where the photo shows them. **No key legend is readable, so every assignment is assumed:**
+
+- Modes: EDIT, MDI, MEM, HANDLE, JOG, RAPID, ZERO RTN
+- Switches: SBK (single block), BDT (block skip), OPT STOP, DRY RUN, M/C LOCK, Z LOCK, WORK LIGHT
+- Machine: SP CW, SP STOP, SP CCW, COOLANT, CHIP CONV
 - Rapid: RAPID F1, 25, 50, 100
-- Key switch: PROTECT / EDIT OK
-- AXIS X, Y, Z and ×1, ×10, ×100 are keys here. The real panel has rotary switches.
-- The photo shows more keys, a second display and a tool switch. They are left out.
+- START and HOLD as the square buttons, I and O as power on and off
+- The right dial, which a hand covers in the photo, as the spindle override
+- Blank keys, including the red one, exist on the machine but have no function here.
+
+**Handle unit.** The handwheel with its axis and step switches is a separate unit on a cable. Its emergency stop button is only drawn on the 3D machine.
 
 ## Screens
 
-The function keys choose a screen and the soft keys choose its pages. **(OPRT)** opens the operations of a page and **◀** goes back.
+The left half shows the position and the right half the selected function. Each half has five soft keys on the touch screen. **(OPRT)** opens the operations of the right half and **◀** or **ESC** goes back. The key with the divided rectangle switches between the position half and the last screen. G codes that the simulator does not process, such as G160 and G80.5, always show their cancelled state, and the load (LM) and tolerance values stay at 0.
 
 | Key | Pages | Operations |
 | --- | --- | --- |
-| POS | ABS, REL, ALL, HNDL | Preset or clear the relative position |
+| POS | ABSOLUTE, RELATIVE, ALL, HANDLE, MONITOR | Preset or clear the relative position |
 | PROG | PROGRAM (MDI), FOLDER, NEXT, CHECK | Search, rewind, undo, editor, import, delete |
 | OFS/SET | OFFSET, SETTING, WORK | NO.SRH, INP.C., MEASUR, +INPUT, INPUT |
 | SYSTEM | PARAM, DGNOS | Search and input |
 | MESSAGE | ALARM, MSG, HISTORY | Clear the history |
 | GRAPH | GRAPH | Draw without moving the axes |
+
+CTRL, ALT, the key with nine squares and CUSTOM have no function in the simulator.
 
 ### Edit a program
 

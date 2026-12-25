@@ -1,31 +1,19 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { pad, type Axis } from '../cnc/machine'
 import { Wheel } from '../panel/Controls'
-import { FanucScreen, SoftKeys } from './FanucScreen'
-import {
-  addressKeys,
-  axisKeys,
-  cursorKeys,
-  editKeys,
-  explainKey,
-  functionKeys,
-  machineKeys,
-  modeKeys,
-  multipliers,
-  rapidKeys,
-  switchKeys,
-} from './keys'
+import { FanucScreen } from './FanucScreen'
+import { explainKey, mdiKeys, multipliers, operatorBlocks, type MdiKey } from './keys'
 import type { FanucPanel } from './panel'
 import './fanuc.css'
 
 type Props = { s: FanucPanel }
-const symbols: Record<string, string> = {
-  UP: '↑',
-  DOWN: '↓',
-  LEFT: '←',
-  RIGHT: '→',
-  'PAGE UP': 'PAGE ↑',
-  'PAGE DOWN': 'PAGE ↓',
+const arrows: Record<string, string> = {
+  '-X': '←',
+  '+X': '→',
+  '-Y': '↓',
+  '+Y': '↑',
+  '-Z': '↓',
+  '+Z': '↑',
 }
 const Key = memo(function Key({
   s,
@@ -41,6 +29,13 @@ const Key = memo(function Key({
   children?: ReactNode
 }) {
   if (!name) return <span />
+  if (name.startsWith('?'))
+    return (
+      <span
+        className={'f-key unread ' + name.slice(1)}
+        title="The legend is not readable in the photo. This key has no function."
+      />
+    )
   const axis = /^[+-][XYZ]$/.test(name)
   return (
     <button
@@ -63,7 +58,8 @@ const Key = memo(function Key({
         if (!axis || e.detail === 0) s.press(name)
       }}
     >
-      {children ?? (symbols[name] ?? name).split(' ').map((word, i) => <span key={i}>{word}</span>)}
+      {children ??
+        (arrows[name] ? [arrows[name], name] : name.split(' ')).map((word, i) => <span key={i}>{word}</span>)}
     </button>
   )
 })
@@ -71,36 +67,98 @@ function Group({ s, kind, keys }: Props & { kind: string; keys: string[] }) {
   return (
     <div className={'f-group ' + kind}>
       {keys.map((name, i) => (
-        <Key key={name || i} s={s} name={name} active={s.keyActive(name)} />
+        <Key key={i} s={s} name={name} active={s.keyActive(name)} />
       ))}
     </div>
   )
 }
-function Addresses({ s }: Props) {
+// Drawn legends of the keys that carry a symbol.
+const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
+  <svg viewBox="0 0 24 24" className={fill ? 'filled' : ''} aria-hidden="true">
+    <path d={d} />
+  </svg>
+)
+const up = 'M12 3 18 10H14V21H10V10H6Z'
+const turned = (angle: number) => (
+  <svg viewBox="0 0 24 24" className="filled" aria-hidden="true">
+    <path d={up} transform={'rotate(' + angle + ' 12 12)'} />
+  </svg>
+)
+const sheet = 'M9 4H14L20 12 14 20H9M11 8h3M11 12h5M11 16h3'
+const mdiIcons: Record<string, ReactNode> = {
+  UP: turned(0),
+  DOWN: turned(180),
+  LEFT: turned(-90),
+  RIGHT: turned(90),
+  'PAGE UP': turned(0),
+  'PAGE DOWN': turned(180),
+  ALTER: <Icon d={sheet + 'M4 12h4M4 9v6'} />,
+  INSERT: <Icon d={sheet + 'M2 12h7M6 9l3 3-3 3'} />,
+  DELETE: <Icon d={sheet + 'M3 9l5 6M8 9l-5 6'} />,
+  INPUT: <Icon d="M4 5h16v14H4ZM12 8v7M9 12l3 3 3-3" />,
+  HELP: <Icon d="M3 5h18v14H3ZM12 7v10M12 7Q9 6 6 7v9q3-1 6 1 3-2 6-1V7q-3-1-6 0" />,
+  MENU: (
+    <Icon
+      fill
+      d="M4 4h4v4H4ZM10 4h4v4h-4ZM16 4h4v4h-4ZM4 10h4v4H4ZM10 10h4v4h-4ZM16 10h4v4h-4ZM4 16h4v4H4ZM10 16h4v4h-4ZM16 16h4v4h-4Z"
+    />
+  ),
+  WINDOW: <Icon d="M3 5h18v14H3ZM12 5v14M6 12h3M15 12h3" />,
+  POS: <Icon d="M12 2V22M2 12H22M12 6a6 6 0 1 0 .1 0" />,
+  PROG: <Icon d="M6 3h9l4 4v14H6ZM9 10h7M9 14h7M9 18h4" />,
+  'OFS/SET': <Icon d="M9 3h6v8l-3 4-3-4ZM4 20h16M12 16v4" />,
+  SYSTEM: <Icon d="M4 4h16v12H4ZM8 20h8M12 16v4M8 8h8M8 12h5" />,
+  MESSAGE: <Icon d="M3 5h18v11H12l-5 4v-4H3ZM12 7v4M12 13v1" />,
+  GRAPH: <Icon d="M4 3v17h17M6 17q3-12 7-6t7-6" />,
+  CUSTOM: <Icon d="M4 4h16v16H4ZM8 8h8v8H8Z" />,
+}
+// Arrows printed on the number keys of the real unit.
+const numberArrows: Record<string, number> = { 7: 45, 8: 0, 9: 45, 4: -90, 6: 90, 1: -135, 2: 180, 3: 135 }
+const words: Record<string, string> = { 'PAGE UP': 'PAGE', 'PAGE DOWN': 'PAGE' }
+const wordless = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'MENU', 'WINDOW']
+function MdiButton({ s, k }: Props & { k: MdiKey }) {
+  const { name, small, group } = k
+  const active = s.keyActive(name)
+  const single = group === 'address'
   return (
-    <div className="f-group f-addresses">
-      {addressKeys.map(([main, small]) => (
-        <button
-          key={main}
-          className={'f-key' + (s.shift ? ' shifted' : '')}
-          data-name={main}
-          aria-label={main}
-          onClick={() => s.press(s.shift ? small : main)}
-        >
-          <span>{main}</span>
-          <small>{small}</small>
-        </button>
-      ))}
-    </div>
+    <button
+      className={
+        ['f-key', 'f-' + group, active ? 'lit' : '', s.shift && small ? 'shifted' : ''].join(' ') +
+        (k.col ? '' : ' wide-only')
+      }
+      style={
+        {
+          '--x': k.x / 12 + '%',
+          '--y': k.y / 8 + '%',
+          '--w': (76 * (k.w ?? 1) + (k.w ? 9 : 0)) / 12 + '%',
+          '--col': k.col + (k.w ? ' / span ' + k.w : ''),
+          '--row': k.row,
+        } as CSSProperties
+      }
+      data-name={name}
+      aria-label={name}
+      aria-pressed={active}
+      title={explainKey(name)}
+      onClick={() => s.press(s.shift && small ? small : name)}
+    >
+      {small && <small className={small.length > 1 ? 'word' : ''}>{small}</small>}
+      {name in numberArrows && turned(numberArrows[name])}
+      {name === '5' && <Icon d="M2 12h3l3-6 4 12 4-12 3 6h3" />}
+      {mdiIcons[name]}
+      {name !== 'SPACE' && !wordless.includes(name) && (
+        <span className={single && name.length === 1 ? 'char' : 'word'}>{words[name] ?? name}</span>
+      )}
+    </button>
   )
 }
 export function Mdi({ s }: Props) {
   return (
     <div className="f-mdi">
-      <Addresses s={s} />
-      <Group s={s} kind="f-edit" keys={editKeys} />
-      <Group s={s} kind="f-functions" keys={functionKeys} />
-      <Group s={s} kind="f-cursor" keys={cursorKeys} />
+      <div>
+        {mdiKeys.map((k) => (
+          <MdiButton key={k.name} s={s} k={k} />
+        ))}
+      </div>
     </div>
   )
 }
@@ -170,29 +228,50 @@ function Dial({
     </div>
   )
 }
+function ToolNumber({ s }: Props) {
+  return (
+    <div className="f-tool" aria-label={'Tool in spindle ' + s.modal.tool}>
+      <b>{s.powered ? pad(s.modal.tool, 3) : ''}</b>
+      <span>TOOL NO.</span>
+    </div>
+  )
+}
 export function OperatorKeys({ s }: Props) {
   return (
     <>
-      <div className="f-tool" aria-label={'Tool in spindle ' + s.modal.tool}>
-        <b>{s.powered ? pad(s.modal.tool, 3) : ''}</b>
-        <span>TOOL NO.</span>
-      </div>
-      <Group s={s} kind="f-modes" keys={Object.keys(modeKeys)} />
-      <Group s={s} kind="f-switches" keys={switchKeys} />
-      <Group s={s} kind="f-machine" keys={machineKeys} />
+      <Group s={s} kind="f-modes" keys={operatorBlocks.modes} />
+      <Group s={s} kind="f-switches" keys={operatorBlocks.switches} />
+      <Group s={s} kind="f-machine" keys={operatorBlocks.machine} />
+      <Group s={s} kind="f-rapid" keys={operatorBlocks.rapid} />
     </>
   )
 }
-export function AxisKeys({ s }: Props) {
+// Rotary switch of the handle unit. A click on a position turns it there.
+function Selector({ s, label, keys }: Props & { label: string; keys: string[] }) {
+  const at = keys.findIndex((key) => s.keyActive(key))
   return (
-    <>
-      <Group s={s} kind="f-axes-keys" keys={axisKeys} />
-      <Group s={s} kind="f-rapid" keys={rapidKeys} />
-      <Group s={s} kind="f-select" keys={['AXIS X', 'AXIS Y', 'AXIS Z']} />
-      <Group s={s} kind="f-multiply" keys={multipliers} />
-    </>
+    <div className="f-selector" role="group" aria-label={label}>
+      {keys.map((key) => (
+        <button
+          key={key}
+          data-name={key}
+          aria-label={key}
+          aria-pressed={s.keyActive(key)}
+          onClick={() => s.press(key)}
+        >
+          {key.replace('AXIS ', '')}
+        </button>
+      ))}
+      <i style={{ transform: 'rotate(' + (Math.max(at, 0) - 1) * 50 + 'deg)' }} />
+    </div>
   )
 }
+const Selectors = ({ s }: Props) => (
+  <>
+    <Selector s={s} label="Handle axis" keys={['AXIS X', 'AXIS Y', 'AXIS Z']} />
+    <Selector s={s} label="Handle step" keys={multipliers} />
+  </>
+)
 function Emergency({ s }: Props) {
   return (
     <button
@@ -212,43 +291,61 @@ export function FanucControls({ s }: Props) {
       <div className="f-unit">
         <div className="f-display">
           <div className="f-strip" aria-hidden="true">
-            <b>i-CUT 4000</b> <span>Series 31i-B Plus · simulated control</span>
+            <b>i-CUT 4000 SIMULATOR</b>
+            <span>
+              Series 31<i>i</i>-MODEL B
+            </span>
+            <em>Plus</em>
           </div>
-          <FanucScreen s={s} />
-          <SoftKeys s={s} />
+          <div className="f-glass">
+            <div className="f-slots" aria-hidden="true">
+              <i />
+              <i />
+            </div>
+            <FanucScreen s={s} />
+          </div>
         </div>
         <Mdi s={s} />
+        <div className="f-handle-unit" aria-label="Handle unit">
+          <svg className="f-cable" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M100 20H88q-3-16-6 0t-6 0-6 0-6 0-6 0-6 0-6 0-6 0H0" />
+          </svg>
+          <div className="f-pendant">
+            <div className="f-wheel">
+              <Wheel s={s} />
+            </div>
+            <Selectors s={s} />
+          </div>
+        </div>
       </div>
       <div className="f-operator">
-        <div className="f-left-column">
+        <div className="f-top">
           <Emergency s={s} />
+          <ToolNumber s={s} />
           <div className="f-power">
-            <Key s={s} name="POWER ON" kind="white" active={s.powered}>
-              ON
+            <Key s={s} name="POWER ON" kind="square white" active={s.powered}>
+              I
             </Key>
-            <Key s={s} name="POWER OFF" kind="black" active={false}>
-              OFF
+            <Key s={s} name="POWER OFF" kind="square black" active={false}>
+              O
             </Key>
           </div>
-          <Dial s={s} which="feedOverride" label="FEED / JOG" max={200} />
           <div className="f-start">
-            <Key s={s} name="CYCLE START" kind="round green" active={s.keyActive('CYCLE START')}>
-              <span />
+            <Key s={s} name="CYCLE START" kind="square start" active={s.keyActive('CYCLE START')}>
+              <Icon d="M12 2V22M8 2h8M12 7l5 5-5 5-5-5Z" />
+              <span>START</span>
             </Key>
-            <Key s={s} name="FEED HOLD" kind="round red" active={s.keyActive('FEED HOLD')}>
-              <span />
+            <Key s={s} name="FEED HOLD" kind="square hold" active={s.keyActive('FEED HOLD')}>
+              <Icon d="M12 5a7 7 0 1 0 .1 0M10 9v6M14 9v6" />
+              <span>HOLD</span>
             </Key>
-            <small>START</small>
-            <small>HOLD</small>
           </div>
         </div>
-        <div className="f-center-column">
-          <OperatorKeys s={s} />
-          <div className="f-lower">
-            <AxisKeys s={s} />
-          </div>
-        </div>
-        <div className="f-right-column">
+        <OperatorKeys s={s} />
+        <div className="f-line-mark" aria-hidden="true" />
+        <Group s={s} kind="f-axes-keys" keys={operatorBlocks.axes} />
+        <div className="f-bottom">
+          <Dial s={s} which="feedOverride" label="FEED / JOG" max={200} />
           <button
             className={'f-lock' + (s.protect ? ' locked' : '')}
             aria-label="PROTECT KEY"
@@ -260,9 +357,6 @@ export function FanucControls({ s }: Props) {
             <span>{s.protect ? 'PROTECT' : 'EDIT OK'}</span>
           </button>
           <Dial s={s} which="spindleOverride" label="SPINDLE" max={150} />
-          <div className="f-wheel">
-            <Wheel s={s} />
-          </div>
         </div>
       </div>
     </div>
@@ -275,7 +369,6 @@ export function FanucKeypad({ s }: Props) {
     <div className="f-large">
       <div className="f-large-lcd">
         <FanucScreen s={s} expanded />
-        <SoftKeys s={s} />
       </div>
       <nav>
         {sections.map((name) => (
@@ -289,7 +382,10 @@ export function FanucKeypad({ s }: Props) {
         {tab === 'Operation' && <OperatorKeys s={s} />}
         {tab === 'Axes' && (
           <>
-            <AxisKeys s={s} />
+            <Group s={s} kind="f-axes-keys" keys={operatorBlocks.axes} />
+            <div className="f-large-selectors">
+              <Selectors s={s} />
+            </div>
             <div className="f-touch-jog">
               <button className="f-key" aria-label="Handle −1 step" onClick={() => s.rotate(-1)}>
                 −

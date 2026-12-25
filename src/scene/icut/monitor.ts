@@ -1,13 +1,5 @@
 import { AXES, fmt, pad } from '../../cnc/machine'
-import {
-  addressKeys,
-  axisKeys,
-  editKeys,
-  functionKeys,
-  machineKeys,
-  modeKeys,
-  switchKeys,
-} from '../../fanuc/keys'
+import { mdiKeys, operatorBlocks } from '../../fanuc/keys'
 import { fanucCodes } from '../../fanuc/planner'
 import type { FanucPanel } from '../../fanuc/panel'
 import { canvasMap } from '../parts'
@@ -57,115 +49,137 @@ export function icutMonitor() {
         c.fillText(str, x, y, limit)
       }
       if (!s.powered) return rect('#14181c', 0, 0, 640, 480)
-      rect('#e9ecee', 0, 0, 640, 480)
-      rect('#f6c915', 0, 0, 640, 14)
-      text(s.programLabel, 470, 42, 26)
-      const table = (name: string, p: Record<(typeof AXES)[number], number>, x: number, y: number) => {
-        c.strokeStyle = '#98a2ab'
-        c.strokeRect(x, y, 142, 104)
-        text(name, x + 8, y + 19, 14, '#101820', 126)
-        AXES.forEach((a, i) => {
-          text(a.toUpperCase(), x + 6, y + 44 + 24 * i, 18, '#1c4f94')
-          text(fmt(p[a]).padStart(9), x + 28, y + 44 + 24 * i, 19, '#101820', 108)
-        })
-      }
-      table('RELATIVE', s.relative, 4, 54)
-      table('ABSOLUTE', s.absolute, 148, 54)
-      table('MACHINE', s.commanded, 4, 162)
-      table('DIST TO GO', s.toGo, 148, 162)
-      fanucCodes(s.modal).forEach((code, i) => text(code, 8 + (i % 4) * 70, 292 + 22 * Math.floor(i / 4), 16))
-      text('T' + pad(s.modal.tool) + '  F' + fmt(s.feed, 0) + '  S' + s.rpm, 8, 374, 20, '#101820', 280)
-      rect('#2f6fc4', 296, 54, 340, 24)
-      text(s.screen.toUpperCase(), 304, 72, 17, '#fff')
-      rect('#fff', 296, 78, 340, 306)
+      rect('#efe9e2', 0, 0, 640, 480)
+      rect('#cbc6a6', 0, 46, 322, 186)
+      rect('#cbc6a6', 326, 46, 314, 84)
+      rect('#f5f2fa', 0, 0, 640, 44)
+      text('ACTUAL POSITION', 6, 18, 15)
+      text(s.programLabel + ' N00000', 372, 38, 32, '#26282b', 262)
+      text('ABSOLUTE', 125, 66, 16)
+      AXES.forEach((a, i) => {
+        text(a.toUpperCase(), 14, 104 + 36 * i, 34, '#315a4c')
+        text(fmt(s.absolute[a]).padStart(10), 76, 104 + 36 * i, 36, '#26282b', 240)
+      })
+      fanucCodes(s.modal).forEach((code, i) => text(code, 6 + Math.floor(i / 7) * 58, 256 + 21 * (i % 7), 16))
+      text('T' + pad(s.modal.tool), 170, 256, 16, '#2432a4')
+      text('S ' + s.rpm + '  OV' + s.spindleOverride, 6, 412, 17, '#44713f', 300)
+      text('F ' + fmt(s.feed, 0).padStart(8) + ' MM/MIN', 332, 74, 24, '#26282b', 300)
+      text('PARTS COUNT ' + s.parts, 332, 98, 16, '#2432a4')
+      rect('#2432a4', 326, 130, 314, 20)
+      text(s.screen.toUpperCase(), 440, 146, 16, '#fff')
       if (s.alarm || s.emergency) {
-        text(s.emergency ? 'EMERGENCY STOP' : s.alarm, 304, 110, 18, '#c60f1c', 324)
+        text(s.emergency ? 'EMERGENCY STOP' : s.alarm, 332, 176, 18, '#c60f1c', 300)
       } else {
         const lines = source.split('\n')
-        const start = Math.max(0, Math.min(lines.length - 13, line - 3))
-        lines.slice(start, start + 13).forEach((content, i) => {
-          if (i + start === line) rect('#ffe37a', 297, 82 + 23 * i, 338, 22)
-          text(content + ';', 304, 99 + 23 * i, 17, '#101820', 326)
+        const start = Math.max(0, Math.min(lines.length - 11, line - 3))
+        lines.slice(start, start + 11).forEach((content, i) => {
+          if (i + start === line) rect('#62dcec', 328, 154 + 20 * i, 306, 20)
+          text(content.replace(/ (?=[A-Z])/g, '') + ';', 332, 170 + 20 * i, 16, '#26282b', 300)
         })
       }
-      rect('#fff', 0, 388, 640, 26)
-      text('>' + s.input.slice(-40) + '_', 8, 407)
-      text(s.mode + '  ' + run + ' *** ***  ' + alarm, 8, 435, 18, alarm ? '#c60f1c' : '#101820')
-      rect('#b9c0c7', 0, 444, 640, 36)
+      rect('#fbf8ff', 326, 380, 314, 20)
+      text('A>' + s.input.slice(-26) + '_', 330, 395, 16)
+      text(s.mode + '  ' + run + ' *** ***  ' + alarm, 332, 420, 16, alarm ? '#c60f1c' : '#5b3bb0', 300)
       s.softKeys.forEach((soft, i) => {
-        rect(soft?.on ? '#fff' : '#dfe4e8', 28 + i * 58.6, 448, 55, 29)
-        if (soft) text(soft.label, 31 + i * 58.6, 467, 13, '#101820', 49)
+        const x = 22 + i * 58 + (i > 4 ? 18 : 0)
+        rect('#77736b', x, 430, 55, 48)
+        rect(soft?.on ? '#d8d0c7' : '#e4ddd5', x, 430, 53, 46)
+        if (soft) text(soft.label, x + 2, 448, 13, '#26282b', 49)
       })
     },
   }
 }
 
 // MDI unit above the operator panel, as on the upright cabinet of the machine.
+// The panel part uses the coordinates of the reference photo.
+export const PANEL_TOP = 410
 export function icutKeys() {
   return canvasMap(720, 1100, (c) => {
-    const keys = (
-      names: string[],
-      cols: number,
-      x: number,
-      y: number,
-      w: number,
-      h: number,
-      light = false,
-    ) => {
+    c.textAlign = 'center'
+    const key = (x: number, y: number, w: number, h: number, color: string, ink: string, label = '') => {
+      c.fillStyle = '#08090a'
+      c.beginPath()
+      c.roundRect(x, y, w + 3, h + 4, 5)
+      c.fill()
+      c.fillStyle = color
+      c.beginPath()
+      c.roundRect(x, y, w, h, 5)
+      c.fill()
+      c.fillStyle = ink
+      const words = label.split(' ')
+      const size = label.length === 1 ? 24 : 12
+      c.font = (size > 20 ? '' : 'bold ') + size + 'px Arial, sans-serif'
+      words.forEach((word, n) =>
+        c.fillText(word, x + w / 2, y + h / 2 + size * 0.35 + (n - (words.length - 1) / 2) * size, w - 4),
+      )
+    }
+    c.fillStyle = '#29282a'
+    c.fillRect(0, 0, 720, PANEL_TOP - 8)
+    for (const k of mdiKeys) {
+      const fn = k.group === 'function'
+      const white = k.name === 'RESET'
+      const x = 28 + k.x * 0.555,
+        y = 22 + k.y * 0.47
+      key(
+        x,
+        y,
+        44 * (k.w ?? 1),
+        43,
+        white ? '#f2f3f0' : '#17181a',
+        white ? '#333' : '#eceded',
+        fn ? '' : k.name,
+      )
+      if (!fn) continue
+      c.strokeStyle = '#eceded'
+      c.lineWidth = 3
+      c.strokeRect(x + 12, y + 11, 20, 20)
+      c.font = 'bold 10px Arial, sans-serif'
+      c.fillText(k.name, x + 22, y + 57, 47)
+    }
+    c.fillStyle = '#303235'
+    c.fillRect(0, PANEL_TOP, 720, 1100 - PANEL_TOP)
+    const px = (x: number) => x * 0.6
+    const py = (y: number) => PANEL_TOP + (y - 60) * 0.42
+    const block = (names: string[], cols: number, x: number, y: number) =>
       names.forEach((name, i) => {
         if (!name) return
-        const px = x + (i % cols) * w,
-          py = y + Math.floor(i / cols) * h
-        c.fillStyle = '#0c0e10'
-        c.beginPath()
-        c.roundRect(px, py, w - 8, h - 8, 7)
-        c.fill()
-        c.fillStyle = light ? '#d3d6d8' : '#3c4146'
-        c.beginPath()
-        c.roundRect(px + 2, py + 2, w - 12, h - 13, 6)
-        c.fill()
-        c.fillStyle = light ? '#16181a' : '#f3f5f6'
-        c.textAlign = 'center'
-        const words = name.split(' ')
-        c.font = 'bold ' + (name.length < 3 ? 27 : 15) + 'px Arial, sans-serif'
-        words.forEach((word, n) =>
-          c.fillText(word, px + w / 2 - 4, py + h / 2 + 3 + (n - (words.length - 1) / 2) * 16, w - 16),
+        const red = name === '?red'
+        const at = [px(x + (i % cols) * 86), py(y + Math.floor(i / cols) * 131)] as const
+        c.fillStyle = '#121415'
+        c.fillRect(at[0] + 13, at[1] - 9, 16, 5)
+        key(
+          ...at,
+          42,
+          38,
+          red ? '#c04052' : '#cfd1d0',
+          '#1b1d1f',
+          name.startsWith('?') ? '' : name.replace('RAPID ', ''),
         )
       })
+    block(operatorBlocks.machine, 3, 115, 600)
+    block(operatorBlocks.modes, 3, 400, 370)
+    block(operatorBlocks.switches, 3, 685, 380)
+    block(operatorBlocks.rapid, 2, 975, 520)
+    block(operatorBlocks.axes, 4, 455, 990)
+    const square = (x: number, y: number, face: string, label: string) => {
+      key(px(x), py(y), 66, 50, '#dcdedf', '#111')
+      key(px(x) + 7, py(y) + 6, 52, 37, face, face === '#15203a' ? '#dfe5f2' : '#1b1d1f', label)
     }
-    keys(
-      addressKeys.map(([key]) => key),
-      6,
-      14,
-      12,
-      66,
-      58,
-    )
-    keys(editKeys, 3, 430, 12, 92, 58)
-    keys(functionKeys, 3, 430, 128, 92, 58)
-    c.strokeStyle = '#090a0b'
-    c.lineWidth = 6
-    c.strokeRect(3, 268, 714, 820)
-    keys(Object.keys(modeKeys), 7, 190, 372, 74, 66, true)
-    keys(switchKeys, 6, 190, 446, 74, 66, true)
-    keys(machineKeys, 6, 190, 520, 74, 66, true)
-    keys(axisKeys, 3, 240, 640, 84, 74, true)
-    keys(['F1', '25', '50', '100'], 4, 212, 880, 78, 62, true)
-    c.fillStyle = '#eef0f2'
-    c.font = 'bold 20px Arial, sans-serif'
-    c.fillText('FEED', 100, 600)
-    c.fillText('SPINDLE', 620, 600)
+    square(100, 395, '#a9acae', 'START')
+    square(235, 395, '#a9acae', 'HOLD')
+    square(1005, 150, '#ffffff', 'I')
+    square(1005, 315, '#15203a', 'O')
     for (const [x, steps] of [
-      [100, 20],
-      [620, 15],
+      [230, 20],
+      [980, 15],
     ])
       for (let i = 0; i <= steps; i++) {
         const a = ((-135 + (270 * i) / steps) * Math.PI) / 180
         c.strokeStyle = '#eef0f2'
         c.lineWidth = 3
         c.beginPath()
-        c.moveTo(x + Math.sin(a) * 62, 690 - Math.cos(a) * 62)
-        c.lineTo(x + Math.sin(a) * 74, 690 - Math.cos(a) * 74)
+        c.moveTo(px(x) + Math.sin(a) * 54, py(1130) - Math.cos(a) * 54)
+        c.lineTo(px(x) + Math.sin(a) * 65, py(1130) - Math.cos(a) * 65)
         c.stroke()
       }
   })

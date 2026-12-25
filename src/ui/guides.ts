@@ -128,7 +128,7 @@ export const fanucGuide: Guide = [
     [
       [
         'Soft keys',
-        'POS, PROG, OFS/SET, SYSTEM, MESSAGE and GRAPH choose a screen. The soft keys below the screen choose its pages. (OPRT) opens the operations of the page and ◀ goes back.',
+        'POS, PROG, OFS/SET, SYSTEM, MESSAGE and GRAPH choose a screen. The five soft keys on the left choose the position display, the five on the right the pages of the screen. (OPRT) opens the operations and ◀ or ESC goes back.',
       ],
       [
         'Offsets',
@@ -142,7 +142,7 @@ export const fanucGuide: Guide = [
         'Work zero',
         'OFS/SET then WORK. Select G54, type X0 and press MEASUR in (OPRT) to make the current position X0. EXT shifts every work zero. G54.1 P1 to P48 follow G59.',
       ],
-      ['Relative position', 'POS then REL. In (OPRT), type X and press ORIGIN to make it zero.'],
+      ['Relative position', 'POS then RELATIVE. In (OPRT), type X and press ORIGIN to make it zero.'],
       [
         'Alarms',
         'An alarm opens the MESSAGE screen. The number and the block show what stopped the program. Press RESET to clear it.',

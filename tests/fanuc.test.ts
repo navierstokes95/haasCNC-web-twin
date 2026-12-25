@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
+import { mdiKeys, operatorBlocks } from '../src/fanuc/keys'
 import { FanucPanel } from '../src/fanuc/panel'
 import { planFanuc, type FanucStart } from '../src/fanuc/planner'
 import { ICUT4000, point, type Point } from '../src/cnc/machine'
@@ -537,7 +538,7 @@ test('offset screens and soft keys', () => {
   s.press('INPUT')
   assert.equal(s.offsets.tools[398].diameter, 12)
   s.press('POS')
-  soft('REL')
+  soft('RELATIVE')
   soft('(OPRT)')
   type('Z12.')
   soft('PRESET')
@@ -575,8 +576,8 @@ test('offset screens and soft keys', () => {
 })
 test('every soft key runs without an error', () => {
   for (const key of ['POS', 'PROG', 'OFS/SET', 'SYSTEM', 'MESSAGE', 'GRAPH'])
-    for (let chapter = 0; chapter < 4; chapter++)
-      for (let i = 0; i < 6; i++) {
+    for (let chapter = 0; chapter < 9; chapter++)
+      for (let i = 0; i < 10; i++) {
         const s = panel()
         s.press(key)
         s.softKeys[chapter]?.run()
@@ -585,6 +586,42 @@ test('every soft key runs without an error', () => {
         assert.ok(s.softKeys.length <= 10)
         s.softKeys[i]?.run()
       }
+})
+test('soft keys of the two screen halves', () => {
+  const s = panel()
+  const labels = () => s.softKeys.map((k) => k?.label ?? '')
+  const left = ['ABSOLUTE', 'RELATIVE', 'ALL', 'HANDLE', 'MONITOR']
+  assert.deepEqual(labels(), [...left, 'PROGRAM', 'FOLDER', 'NEXT', 'CHECK', '(OPRT)'])
+  s.press('OFS/SET')
+  assert.deepEqual(labels(), [...left, 'OFFSET', 'SETTING', 'WORK', '', '(OPRT)'])
+  // The position half changes without leaving the offset screen.
+  s.softKey(2)
+  assert.equal(s.tabs.pos, 'all')
+  assert.equal(s.screen, 'ofs')
+  s.press('WINDOW')
+  assert.equal(s.screen, 'pos')
+  s.press('WINDOW')
+  assert.equal(s.screen, 'ofs')
+  s.press('X')
+  s.press('ESC')
+  assert.equal(s.input, '')
+})
+test('every MDI and operator key can be pressed', () => {
+  const names = mdiKeys.flatMap((k) => [k.name, k.small ?? k.name])
+  const places = new Set(mdiKeys.map((k) => k.x + ',' + k.y))
+  assert.equal(places.size, mdiKeys.length)
+  // Every letter, digit and sign that programs use is on the keyboard.
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-+/;()=*#[],') {
+    const found = c === ';' ? 'EOB' : c
+    assert.ok(names.includes(found), 'No key for ' + c)
+  }
+  for (const name of [...names, ...Object.values(operatorBlocks).flat()]) {
+    if (!name || name.startsWith('?')) continue
+    const s = panel()
+    s.press(name)
+    const none = ['CTRL', 'ALT', 'MENU', 'CUSTOM'].includes(name)
+    assert.equal(/no function/.test(s.notice), none, name)
+  }
 })
 test('graphics leave the machine alone', () => {
   const s = panel('O1\nG90 G54 G00 X50.\nM30')

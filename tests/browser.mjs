@@ -461,7 +461,7 @@ async function noClipping(page, label) {
 }
 async function fanucScreens(page) {
   const pages = {
-    POS: ['ABS', 'REL', 'HNDL', 'ALL'],
+    POS: ['RELATIVE', 'HANDLE', 'MONITOR', 'ALL', 'ABSOLUTE'],
     PROG: ['FOLDER', 'NEXT', 'CHECK', 'PROGRAM'],
     'OFS/SET': ['SETTING', 'WORK', 'OFFSET'],
     SYSTEM: ['DGNOS', 'PARAM'],
@@ -474,7 +474,7 @@ async function fanucScreens(page) {
       .click()
     for (const tab of tabs) {
       await lcd(page).locator('.f-menu').getByText(tab, { exact: true }).click()
-      await lcd(page).locator('.f-menu .on').getByText(tab, { exact: true }).waitFor()
+      await lcd(page).locator('.f-menu .on', { hasText: tab }).first().waitFor()
       await noClipping(page, key + ' ' + tab)
     }
   }
@@ -507,7 +507,9 @@ async function fanucDesktop() {
   await speed(20)
   await click('CYCLE START')
   await waitStatus(page, 'Complete')
-  await has('PARTS 1')
+  await lcd(page)
+    .locator('.f-counters', { hasText: /PARTS COUNT\s*1/ })
+    .waitFor()
   await click('Top')
   await page.waitForTimeout(900)
   await shot(page, 'fanuc-pocket')

@@ -132,31 +132,47 @@ function cabinet(parent: T.Group) {
   box(g, m.carbon, 340, 128, 8, 0, 325, 30, 3)
   for (const x of [-56, 56]) box(g, m.satin, 2, 96, 2, x, 325, 35)
   box(g, m.black, 340, 246, 10, 0, 127, 30, 5)
+  box(g, metal(0xf0c818, 0.1), 292, 7, 3, 0, 243, 36)
   box(g, m.carbon, 340, 150, 10, 0, -540, 31, 4)
   for (const x of [-176, 176]) for (const y of [385, 60, -300, -595]) bolt(g, x, y, 30, 5)
   decal(g, icutKeys(), 336, 455, 0, -232, 31)
   const knob = (x: number, y: number, r: number, mat: T.Material, h = 22) =>
     (cylinder(g, mat, r, h, x, y, 36 + h / 2).rotation.x = Math.PI / 2)
-  knob(-122, -283, 17, m.gunmetal)
-  knob(122, -283, 17, m.gunmetal)
-  knob(-138, -412, 14, metal(0x18a957, 0.2, 0.3), 14)
-  knob(-94, -412, 14, m.red, 14)
-  knob(132, -412, 13, m.satin, 12)
-  knob(-118, -540, 56, m.black, 16)
-  knob(36, -536, 16, m.gunmetal)
-  knob(106, -536, 16, m.gunmetal)
-  knob(-122, -152, 34, metal(0xffc824, 0.1), 8)
+  knob(-103, -363, 17, m.gunmetal)
+  knob(106, -363, 17, m.gunmetal)
+  knob(112, -424, 11, m.satin, 12)
+  box(g, metal(0xf0ac18, 0.1), 7, 22, 4, 112, -436, 50)
+  // Socket and coiled cable of the handle unit.
+  knob(84, -540, 17, m.satin, 24)
+  tube(g, m.black, 5, [
+    [84, -540, 60],
+    [84, -590, 95],
+    [120, -640, 80],
+    [194, -560, 60],
+    [226, -470, 20],
+    [226, -330, -20],
+  ])
+  knob(-112, -205, 30, metal(0xffc824, 0.1), 8)
   batch(g)
   g.userData.action = 'panel'
-  const stop = group(g, -122, -152)
-  cylinder(stop, m.red, 26, 26, 0, 0, 54).rotation.x = Math.PI / 2
-  ring(stop, m.red, 21, 5, 0, 0, 67)
+  const stop = group(g, -112, -205)
+  cylinder(stop, m.red, 23, 26, 0, 0, 54).rotation.x = Math.PI / 2
+  ring(stop, m.red, 18, 5, 0, 0, 67)
   batch(stop)
-  const handle = group(g, -118, -540)
-  cylinder(handle, m.chrome, 9, 26, 34, 0, 62).rotation.x = Math.PI / 2
-  ring(handle, m.gunmetal, 47, 3, 0, 0, 52)
-  const needles = [-122, 122].map((x) => {
-    const needle = group(g, x, -283)
+  // The handle unit hangs on the side of the machine, beside the cabinet.
+  const unit = group(g, W - 624 + 22, -235, -70)
+  unit.rotation.y = Math.PI / 2
+  box(unit, m.black, 112, 270, 44, 0, 0, 0, 18)
+  box(unit, m.dark, 40, 34, 16, 0, 150, -8, 3)
+  cylinder(unit, m.red, 17, 24, 24, 96, 32).rotation.x = Math.PI / 2
+  for (const x of [-26, 26]) cylinder(unit, m.gunmetal, 13, 20, x, -92, 30).rotation.x = Math.PI / 2
+  cylinder(unit, m.gunmetal, 48, 12, 0, 8, 26).rotation.x = Math.PI / 2
+  batch(unit)
+  const handle = group(unit, 0, 8)
+  cylinder(handle, m.chrome, 8, 24, 30, 0, 44).rotation.x = Math.PI / 2
+  ring(handle, m.satin, 40, 3, 0, 0, 34)
+  const needles = [-103, 106].map((x) => {
+    const needle = group(g, x, -363)
     box(needle, m.ivory, 4, 17, 3, 0, 8, 59)
     return needle
   })
@@ -164,7 +180,7 @@ function cabinet(parent: T.Group) {
   decal(g, lcd.map, 292, 219, 0, 128, 36, false)
   const number = canvasMap(256, 96, () => {})
   const digits = (number.image as HTMLCanvasElement | undefined)?.getContext('2d')
-  decal(g, number, 72, 27, -20, -136, 34, false)
+  decal(g, number, 72, 27, -18, -192, 34, false)
   const lamp = new T.MeshStandardMaterial({ color: 0x4da778, emissive: 0x17ef80, emissiveIntensity: 0.9 })
   cylinder(parent, lamp, 24, 190, 640, 2552, 550)
   cylinder(parent, m.satin, 24, 8, 640, 2651, 550)

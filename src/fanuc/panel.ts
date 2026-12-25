@@ -35,7 +35,7 @@ import {
 
 export type ScreenName = 'pos' | 'prog' | 'ofs' | 'sys' | 'msg' | 'graph'
 type Tabs = {
-  pos: 'abs' | 'rel' | 'all' | 'hndl'
+  pos: 'abs' | 'rel' | 'all' | 'hndl' | 'mon'
   prog: 'program' | 'folder' | 'next' | 'check'
   ofs: 'offset' | 'setting' | 'work'
   sys: 'param' | 'dgnos'
@@ -69,7 +69,9 @@ function fanucOffsets() {
 const withoutTape = (text: string) => text.replace(/^[ \t]*%.*(\n|$)/gm, '').trimEnd()
 export class FanucPanel extends Operator {
   screen: ScreenName = 'pos'
-  tabs: Tabs = { pos: 'all', prog: 'program', ofs: 'offset', sys: 'param', msg: 'alarm', graph: 'graph' }
+  tabs: Tabs = { pos: 'abs', prog: 'program', ofs: 'offset', sys: 'param', msg: 'alarm', graph: 'graph' }
+  // The screen that WINDOW returns to from the position half.
+  private other: ScreenName = 'prog'
   operation = false
   shift = false
   word = 0
@@ -604,15 +606,17 @@ export class FanucPanel extends Operator {
       this.chapter(screen, list[(at + 1) % list.length][1])
       return
     }
+    if (this.screen !== 'pos') this.other = this.screen
     this.screen = screen
     this.enterChapter()
   }
   private readonly chapters: Record<ScreenName, [string, string][]> = {
     pos: [
-      ['ABS', 'abs'],
-      ['REL', 'rel'],
+      ['ABSOLUTE', 'abs'],
+      ['RELATIVE', 'rel'],
       ['ALL', 'all'],
-      ['HNDL', 'hndl'],
+      ['HANDLE', 'hndl'],
+      ['MONITOR', 'mon'],
     ],
     prog: [
       ['PROGRAM', 'program'],
@@ -649,13 +653,29 @@ export class FanucPanel extends Operator {
     if (this.screen === 'prog' && this.tabs.prog === 'folder') this.listIndex = this.index
     this.changed()
   }
+  // Five keys belong to the position half and five to the other half, which
+  // shows the program while the position half is active.
   get softKeys(): (SoftKey | null)[] {
-    if (this.operation) return this.operations
-    const keys: (SoftKey | null)[] = this.chapters[this.screen].map(([label, tab]) => ({
-      label: label === 'PROGRAM' && this.mode === 'MDI' ? 'MDI' : label,
-      on: this.tabs[this.screen] === tab,
-      run: () => this.chapter(this.screen, tab),
+    const keys: (SoftKey | null)[] = this.chapters.pos.map(([label, tab]) => ({
+      label,
+      on: this.tabs.pos === tab,
+      run: () => {
+        Object.assign(this.tabs, { pos: tab })
+        this.changed()
+      },
     }))
+    if (this.operation) return [...keys, ...this.operations]
+    const left = this.screen === 'pos'
+    const right = left ? 'prog' : this.screen
+    for (const [label, tab] of this.chapters[right])
+      keys.push({
+        label: label === 'PROGRAM' && this.mode === 'MDI' ? 'MDI' : label,
+        on: (left ? 'program' : this.tabs[right]) === tab,
+        run: () => {
+          this.screen = right
+          this.chapter(right, tab)
+        },
+      })
     while (keys.length < 9) keys.push(null)
     if (this.operations.length)
       keys.push({
@@ -887,6 +907,14 @@ export class FanucPanel extends Operator {
     if (key === 'F2') return this.locked || this.open('editor')
     if (key === 'F3') return this.toggleSetting(1)
     if (key === 'F4') return this.open('screen')
+    if (key === 'WINDOW') return this.show(this.screen === 'pos' ? this.other : 'pos')
+    if (key === 'ESC') {
+      if (this.input) this.input = ''
+      else this.operation = false
+      this.shift = false
+      return this.changed()
+    }
+    if (key === 'TAB') return this.moveCursor('RIGHT')
     if (key === 'SHIFT') this.shift = !this.shift
     else if (key === 'CAN' || key === 'CANCEL') {
       this.input = this.input.slice(0, -1)

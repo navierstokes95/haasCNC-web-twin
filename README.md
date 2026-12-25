@@ -13,7 +13,7 @@ This independent, unofficial simulator models two three-axis vertical machining 
 
 Choose the machine from its name at the top left, or open the simulator with `?machine=icut4000`. Each machine keeps its own programs. You cannot switch while a program is running or held.
 
-> The manufacturer's brochure for the i-CUT 4000 lists a FANUC 0i Plus and a FANUC i Series – Smart Plus control, **not** a 31i-B Plus. The combination here is a choice for this simulator. See [what is based on what](docs/fanuc-31i.md#what-is-based-on-what).
+> The display, MDI keys and operator panel follow photos of a real i-CUT 4000 with a Series 31i-MODEL B Plus. Some key legends could not be read in them. See [what is based on what](docs/fanuc-31i.md#what-is-based-on-what).
 
 A virtual CNC controller connects the control panel, jog handle, and NC programs to a Three.js model of the machine and workpiece. Follow the active block and coordinates on the LCD as the table moves, the spindle turns, and each tool cuts the workpiece.
 
