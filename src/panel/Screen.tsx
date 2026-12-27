@@ -11,8 +11,10 @@ import {
   Usb,
 } from 'lucide-react'
 import { type Pendant, offsetFields } from './pendant'
-import { activeCodes, type Plan } from '../cnc/planner'
+import { activeCodes } from '../cnc/planner'
 import { AXES, fmt, clock, pad, point, STEPS, subtract, tip, TOOLS, type Point } from '../cnc/machine'
+import type { Mode } from '../cnc/types'
+import { Traces } from './Traces'
 import './screen.css'
 
 type Props = { s: Pendant }
@@ -27,7 +29,7 @@ const titles = {
   graphics: 'Graphics',
   setting: 'Settings',
 }
-const modes = {
+const modes: Partial<Record<Mode, string>> = {
   MEM: 'Operation: MEM',
   MDI: 'Edit: MDI',
   JOG: 'Setup: JOG',
@@ -90,11 +92,11 @@ function Program({ s }: Props) {
       <div className="source">
         {s.mode === 'MDI' && !s.source && (
           <div className="mdi-hint">
-            下の入力欄に指令を入力
+            Type a command in the input line below
             <br />
-            ENTER で行を追加
+            ENTER adds the line
             <br />
-            CYCLE START で実行
+            CYCLE START runs it
           </div>
         )}
         {lines.slice(start, start + 13).map((line, i) => {
@@ -392,43 +394,8 @@ function Offsets({ s }: Props) {
         </tbody>
       </table>
       <div className="offset-foot">
-        mm &nbsp; <kbd>ENTER</kbd> 値を設定 &nbsp; <kbd>OFFSET</kbd> 切替
+        mm &nbsp; <kbd>ENTER</kbd> set value &nbsp; <kbd>OFFSET</kbd> switch
       </div>
-    </>
-  )
-}
-function Traces({ plan }: { plan: Plan }) {
-  const paths = useMemo(() => {
-    const output = ['', '']
-    for (const b of plan.blocks)
-      for (const seg of b.segments) {
-        if (seg.kind !== 'feed' && seg.kind !== 'rapid') continue
-        const from = tip(seg.from, seg.tool),
-          to = tip(seg.to, seg.tool)
-        output[Number(seg.kind === 'feed')] +=
-          'M' +
-          from.x.toFixed(2) +
-          ',' +
-          (-from.y).toFixed(2) +
-          'L' +
-          to.x.toFixed(2) +
-          ',' +
-          (-to.y).toFixed(2)
-      }
-    return output
-  }, [plan])
-  return (
-    <>
-      {paths.map((d, i) => (
-        <path
-          key={i}
-          d={d}
-          stroke={i ? '#0b54a1' : '#d88000'}
-          strokeDasharray={i ? '' : '3 2'}
-          fill="none"
-          strokeWidth="1.1"
-        />
-      ))}
     </>
   )
 }
@@ -451,10 +418,10 @@ function Graphics({ s }: Props) {
           strokeWidth=".7"
         />
         <path d={`M${-w} 0H${w} M0 ${-h}V${h}`} stroke="#a2afbc" strokeDasharray="1 1" strokeWidth=".6" />
-        {preview && <Traces plan={preview} />}
+        {preview && <Traces plan={preview} spec={s.spec} />}
         {s.isGraphics && <circle cx={p.x} cy={-p.y} r="3" fill="#db3040" />}
       </svg>
-      <b>{preview ? 'CYCLE START で描画 · XY' : 'プログラムを確認してください'}</b>
+      <b>{preview ? 'CYCLE START draws the path · XY' : 'Check the program'}</b>
     </div>
   )
 }
@@ -513,7 +480,7 @@ function PaneContent({ s }: Props) {
             }}
             onDoubleClick={() => s.select(i + start)}
           >
-            {s.index === i + start ? '✓ ' : '　'}
+            {s.index === i + start ? '✓ ' : '\u00a0\u00a0'}
             {file.name}
           </button>
         ))}
@@ -526,19 +493,21 @@ function PaneContent({ s }: Props) {
   if (s.display === 'setting')
     return (
       <>
-        {['加工時に工具へズーム', '工具経路を表示', '機内照明', '操作音と主軸音'].map((title, i) => (
-          <button
-            key={title}
-            className={'list-line' + (i === s.settingIndex ? ' here' : '')}
-            onClick={() => {
-              s.settingIndex = i
-              s.toggleSetting(i)
-            }}
-          >
-            {title}
-            <b>{[s.autoCamera, s.showPath, s.light, s.sound][i] ? 'ON' : 'OFF'}</b>
-          </button>
-        ))}
+        {['Zoom to the tool while cutting', 'Show toolpath', 'Interior light', 'Key and spindle sounds'].map(
+          (title, i) => (
+            <button
+              key={title}
+              className={'list-line' + (i === s.settingIndex ? ' here' : '')}
+              onClick={() => {
+                s.settingIndex = i
+                s.toggleSetting(i)
+              }}
+            >
+              {title}
+              <b>{[s.autoCamera, s.showPath, s.light, s.sound][i] ? 'ON' : 'OFF'}</b>
+            </button>
+          ),
+        )}
       </>
     )
   return (
@@ -572,8 +541,8 @@ export function Screen({ s, expanded = false }: Props & { expanded?: boolean }) 
           {!expanded && (
             <button
               className="lcd-expand"
-              title="画面を拡大（F4）"
-              aria-label="画面を拡大"
+              title="Enlarge screen (F4)"
+              aria-label="Enlarge screen"
               onClick={() => s.open('screen')}
             >
               <Maximize2 />
@@ -632,7 +601,7 @@ export function Screen({ s, expanded = false }: Props & { expanded?: boolean }) 
         {s.emergency && (
           <div className="alarm-overlay">
             <b>EMERGENCY STOP</b>
-            <span>非常停止ボタンを解除し、RESET を押してください</span>
+            <span>Release the emergency stop button, then press RESET</span>
           </div>
         )}
       </div>

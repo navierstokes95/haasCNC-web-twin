@@ -130,7 +130,7 @@ test('Graphics, single block and M01, skip lines', () => {
   sim.singleBlock = false
   sim.start(text)
   sim.tick(10)
-  assert.equal(sim.holdReason, 'M01 選択停止')
+  assert.equal(sim.holdReason, 'M01 optional stop')
   sim.start(text)
   finish(sim)
   near(sim.work.y, 13)

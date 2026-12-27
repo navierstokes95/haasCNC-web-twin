@@ -169,7 +169,7 @@ export function stockMesh(parent: T.Group, stock: Stock) {
     },
   }
 }
-function clampVise(parent: T.Group) {
+export function clampVise(parent: T.Group) {
   const g = group(parent)
   const jaws: T.Group[] = []
   const parallels = group(parent)

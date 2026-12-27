@@ -2,42 +2,49 @@ import {
   AXES,
   DEFAULT_BLANK,
   MATERIALS,
-  TOOLS,
+  VF2,
   VISE,
   clamp,
   point,
   stockOrigin,
   tip,
   type Blank,
+  type MachineSpec,
   type Point,
 } from './machine'
 
 // These are limits of this virtual vise and height field, in millimetres.
 export const DIMENSIONS = [
-  { key: 'width', axis: 'X', label: '幅', min: 40, max: 240 },
-  { key: 'depth', axis: 'Y', label: '奥行', min: 30, max: 140 },
-  { key: 'height', axis: 'Z', label: '厚さ', min: 20, max: 80 },
+  { key: 'width', axis: 'X', label: 'Width', min: 40, max: 240 },
+  { key: 'depth', axis: 'Y', label: 'Depth', min: 30, max: 140 },
+  { key: 'height', axis: 'Z', label: 'Thickness', min: 20, max: 80 },
 ] as const
 export function blankError(blank: Blank) {
   for (const { key, axis, min, max } of DIMENSIONS) {
     const n = blank[key]
     if (!Number.isFinite(n) || n < min || n > max || !Number.isInteger(n * 10))
-      return axis + ' は ' + min + '〜' + max + ' mm の範囲で、小数第1位まで入力してください。'
+      return axis + ' must be ' + min + ' to ' + max + ' mm with at most one decimal place.'
   }
-  if (!Object.hasOwn(MATERIALS, blank.material)) return '材質を選んでください。'
+  if (!Object.hasOwn(MATERIALS, blank.material)) return 'Choose a material.'
   return ''
 }
 
 // Check the current part, the proposed blank and the space swept by the
 // jaws. No register values enter this test, even with G49 in effect.
-export function setupCollision(machine: Point, tool: number, current: Blank, next: Blank = current) {
-  const r = (TOOLS[tool - 1]?.diameter ?? 64) / 2
-  const { x, y, z } = tip(machine, tool, stockOrigin(current))
+export function setupCollision(
+  machine: Point,
+  tool: number,
+  current: Blank,
+  next: Blank = current,
+  spec: MachineSpec = VF2,
+) {
+  const r = (spec.tools[tool - 1]?.diameter ?? 64) / 2
+  const { x, y, z } = tip(machine, tool, stockOrigin(current, spec), spec)
   const overlaps = (b: Blank) =>
     z <= b.height - current.height + EPS &&
     Math.hypot(Math.max(0, Math.abs(x) - b.width / 2), Math.max(0, Math.abs(y) - b.depth / 2)) <= r
-  if (overlaps(current)) return '工具が現在のワークに重なっています。'
-  if (overlaps(next)) return '工具が新しいワークに重なります。'
+  if (overlaps(current)) return 'The tool overlaps the current workpiece.'
+  if (overlaps(next)) return 'The tool would overlap the new workpiece.'
   const near = Math.min(current.depth, next.depth) / 2
   const far = Math.max(current.depth, next.depth) / 2 + VISE.jawDepth + VISE.gap
   if (
@@ -46,7 +53,7 @@ export function setupCollision(machine: Point, tool: number, current: Blank, nex
     Math.abs(y) >= near - r &&
     Math.abs(y) <= far + r
   )
-    return '工具がバイスの移動範囲にあります。'
+    return 'The tool is in the path of the vise jaw.'
   return ''
 }
 
@@ -57,6 +64,7 @@ const EPS = 1e-8
 
 // The vise and table are conservative boxes in the virtual setup, not CAD collision bodies.
 function fixtureLimit(a: Point, b: Point, r: number, stock: Stock) {
+  const { width, depth } = stock.spec.table
   const jaw = stock.halfY,
     z = VISE.grip - stock.blank.height
   function box(x: number, y0: number, y1: number, z: number) {
@@ -79,7 +87,7 @@ function fixtureLimit(a: Point, b: Point, r: number, stock: Stock) {
     return enter
   }
   return Math.min(
-    box(457, -184, 184, -stock.top),
+    box(width / 2, -depth / 2, depth / 2, -stock.top),
     box(100, -164, 164, -stock.blank.height),
     box(VISE.jawWidth / 2, -jaw - VISE.jawDepth, -jaw, z),
     box(VISE.jawWidth / 2, jaw, jaw + VISE.jawDepth, z),
@@ -105,11 +113,12 @@ export class Stock {
   constructor(
     blank: Blank = DEFAULT_BLANK,
     readonly generation = 0,
+    readonly spec: MachineSpec = VF2,
   ) {
     const error = blankError(blank)
     if (error) throw new RangeError(error)
     this.blank = { ...blank }
-    this.origin = stockOrigin(blank)
+    this.origin = stockOrigin(blank, spec)
     this.top = VISE.bed + blank.height
     this.halfX = blank.width / 2
     this.halfY = blank.depth / 2
@@ -142,7 +151,7 @@ export class Stock {
   sweep(from: Point, to: Point, tool: number, cuttingAllowed: boolean) {
     this.cutting = false
     if (Math.min(from.z, to.z) >= 0) return
-    const cutter = TOOLS[tool - 1]
+    const cutter = this.spec.tools[tool - 1]
     const r = cutter ? cutter.diameter * 0.5 : 32
     const dx = to.x - from.x,
       dy = to.y - from.y,
@@ -214,7 +223,8 @@ export class Stock {
       this.dirty.top = Math.max(this.dirty.top, top)
       this.revision++
     }
-    if (contact < fixture) return { at: Math.max(0, contact - EPS), reason: '切削できない状態でワークに接触' }
-    if (fixture < 1) return { at: Math.max(0, fixture - EPS), reason: 'バイスまたはテーブルとの干渉' }
+    if (contact < fixture)
+      return { at: Math.max(0, contact - EPS), reason: 'Tool hit the workpiece without cutting' }
+    if (fixture < 1) return { at: Math.max(0, fixture - EPS), reason: 'Collision with the vise or table' }
   }
 }

@@ -2,43 +2,43 @@ import {
   AXES,
   clamp,
   DEFAULT_BLANK,
-  DEFAULT_POS,
+  defaultPosition,
   initialModal,
   initialOffsets,
-  JOG_FEEDS,
   point,
-  STEPS,
   subtract,
   tip,
   VF2,
   workOrigin,
   type Axis,
   type Blank,
+  type MachineSpec,
   type Modal,
+  type Offsets,
   type Point,
 } from './machine'
-import { planProgram, ProgramError, type Plan, type Segment } from './planner'
+import { planProgram, ProgramError, type OffsetWrite, type Plan, type Segment } from './planner'
 import { blankError, setupCollision, Stock } from './stock'
 import type { Mode, Status, Handle, Display } from './types'
 
 const HOLD = {
-  feed: '送り一時停止',
-  block: 'シングルブロック停止',
-  optional: 'M01 選択停止',
-  pause: 'M00 プログラム停止',
-  hidden: '画面を離れたため停止',
-  door: 'ドア開放で停止',
+  feed: 'Feed hold',
+  block: 'Single block stop',
+  optional: 'M01 optional stop',
+  pause: 'M00 program stop',
+  hidden: 'Paused because the page was hidden',
+  door: 'Stopped by open door',
 }
 
 export const STATUS: Record<Status, string> = {
-  ready: '待機中',
-  run: '運転中',
-  hold: '一時停止',
-  complete: '加工完了',
-  alarm: 'アラーム',
-  off: '電源オフ',
-  estop: '非常停止',
-  unhomed: '原点復帰待ち',
+  ready: 'Ready',
+  run: 'Running',
+  hold: 'Held',
+  complete: 'Complete',
+  alarm: 'Alarm',
+  off: 'Power off',
+  estop: 'Emergency stop',
+  unhomed: 'Not homed',
 }
 
 export class Controller {
@@ -51,18 +51,17 @@ export class Controller {
   doorOpen = false
   door = 0
   modal = initialModal()
-  machine = { ...DEFAULT_POS }
-  offsets = initialOffsets()
-  stock = new Stock()
+  machine: Point
+  offsets: Offsets
+  stock: Stock
   viseOpen = false
-  operatorZero = { ...DEFAULT_POS }
+  operatorZero: Point
   axis: Axis = 'x'
   step = 2
   handle: Handle = 'axis'
   wheel = 0
-  jogLock = false
   jogDir = 0
-  private jogDelay = 0
+  protected jogDelay = 0
   feedOverride = 100
   spindleOverride = 100
   rapidOverride = 100
@@ -78,6 +77,7 @@ export class Controller {
   parts = 0
   alarm = ''
   alarmLine: number | null = null
+  alarmProgram: string | undefined
   history: { message: string; time: string }[] = []
   holdReason = ''
   notice = ''
@@ -90,6 +90,9 @@ export class Controller {
   runKind: 'program' | 'mdi' | 'home' | 'atc' | 'graphics' = 'program'
   graphicsPos = point()
   private blockStarted = false
+  private holdPending: keyof typeof HOLD | null = null
+  protected runSource = ''
+  private looped = false
   private doorSpindle: Modal['spindle'] | null = null
   private returnHomed = false
   private pendingCoolant = false
@@ -97,6 +100,13 @@ export class Controller {
   private readonly listeners = new Set<() => void>()
   private version = 0
   private lastTickUpdate = 0
+
+  constructor(readonly spec: MachineSpec = VF2) {
+    this.machine = defaultPosition(spec)
+    this.operatorZero = { ...this.machine }
+    this.offsets = initialOffsets(spec)
+    this.stock = new Stock(DEFAULT_BLANK, 0, spec)
+  }
 
   snapshot = () => this.version
   subscribe = (fn: () => void) => {
@@ -110,6 +120,17 @@ export class Controller {
     for (const fn of this.listeners) fn()
   }
 
+  // Overridden by controls with their own G-code dialect.
+  compile(source: string, _from?: { line?: number; sequence?: number }): Plan {
+    return planProgram(source, this)
+  }
+  // Commanded position. It differs from the axes under a machine lock.
+  get commanded() {
+    return this.machine
+  }
+  get jogging() {
+    return this.mode === 'JOG'
+  }
   get active() {
     return this.status === 'run' || this.status === 'hold'
   }
@@ -131,33 +152,42 @@ export class Controller {
   get toolChange() {
     return !this.isGraphics && this.segment?.kind === 'atc' ? this.fraction : 0
   }
+  get tapping() {
+    return !!this.segment?.tapping
+  }
   get line() {
     return this.alarmLine ?? this.block?.line ?? 0
   }
   get rpm() {
     return this.modal.spindle
-      ? Math.min(VF2.maxRpm, Math.round((this.modal.rpm * this.spindleOverride) / 100))
+      ? Math.min(this.spec.maxRpm, Math.round((this.modal.rpm * this.spindleOverride) / 100))
       : 0
   }
   get feed() {
-    if (this.jogDir) return JOG_FEEDS[this.step]
+    if (this.jogDir) return this.jogFeed
     if (!this.running || this.isGraphics) return 0
     return this.segment?.kind === 'feed'
-      ? Math.min(VF2.maxFeed, (this.modal.feed * this.feedOverride) / 100)
+      ? Math.min(this.spec.maxFeed, this.modal.feed * this.feedRate(this.segment))
       : this.segment?.kind === 'rapid'
-        ? (VF2.rapid * this.rapidOverride) / 100
+        ? (this.spec.rapid * this.rapidOverride) / 100
         : 0
   }
+  protected feedRate(_segment: Segment) {
+    return this.feedOverride / 100
+  }
+  get jogFeed() {
+    return this.spec.jogFeeds[this.step]
+  }
   get work() {
-    return subtract(this.machine, workOrigin(this.offsets, this.modal))
+    return subtract(this.commanded, workOrigin(this.offsets, this.modal))
   }
   get physical() {
-    return tip(this.machine, this.modal.tool, this.stock.origin)
+    return tip(this.machine, this.modal.tool, this.stock.origin, this.spec)
   }
   get toGo() {
     const target = this.block?.arc ? this.block.segments.at(-1) : this.segment
     return this.active && target
-      ? subtract(target.to, this.isGraphics ? this.graphicsPos : this.machine)
+      ? subtract(target.to, this.isGraphics ? this.graphicsPos : this.commanded)
       : point()
   }
   get progress() {
@@ -171,24 +201,24 @@ export class Controller {
   }
   get statusText() {
     if (this.running) {
-      if (this.runKind === 'home') return '原点復帰中'
-      if (this.isGraphics) return '軌跡確認中'
-      if (this.segment?.kind === 'atc') return '工具交換中'
+      if (this.runKind === 'home') return 'Homing'
+      if (this.isGraphics) return 'Drawing path'
+      if (this.segment?.kind === 'atc') return 'Tool change'
     }
-    if (this.jogDir) return 'ジョグ中'
-    if (!this.active && this.ok && this.viseOpen) return 'バイス開放'
-    if (!this.active && this.ok && this.doorOpen) return 'ドア開放'
-    if (!this.active && this.ok && this.modal.spindle) return '主軸回転中'
+    if (this.jogDir) return 'Jogging'
+    if (!this.active && this.ok && this.viseOpen) return 'Vise open'
+    if (!this.active && this.ok && this.doorOpen) return 'Door open'
+    if (!this.active && this.ok && this.modal.spindle) return 'Spindle on'
     return STATUS[this.status]
   }
   get message() {
-    if (this.emergency) return '非常停止中 · ボタンを解除し RESET'
-    if (!this.powered) return 'POWER ON で電源を入れます'
+    if (this.emergency) return 'Emergency stop · release the button, then RESET'
+    if (!this.powered) return 'Press POWER ON'
     if (this.alarm) return this.alarm
     if (this.notice) return this.notice
     if (this.status === 'hold') return this.holdReason
-    if (this.viseOpen && !this.active) return '「段取り」でバイスを閉じてください'
-    if (this.status === 'unhomed') return 'POWER UP で原点復帰'
+    if (this.viseOpen && !this.active) return 'Close the vise in Setup'
+    if (this.status === 'unhomed') return 'Press POWER UP to home'
     return ''
   }
   inform(message: string) {
@@ -197,43 +227,43 @@ export class Controller {
     this.changed()
     return false
   }
-  private stopOutputs() {
+  protected stopOutputs() {
     this.modal.spindle = 0
     this.modal.coolant = false
     this.auger = 0
     this.stock.cutting = false
     this.jogDir = 0
-    this.jogLock = false
     this.doorSpindle = null
     this.coolantOverride = null
   }
-  private clearRun() {
+  protected clearRun() {
     this.plan = null
     this.blockIndex = this.segmentIndex = this.fraction = this.nominalElapsed = 0
     this.blockStarted = false
+    this.holdPending = null
     this.holdReason = ''
     this.notice = ''
     this.alarmLine = null
+    this.alarmProgram = undefined
   }
-  fault(message: string, line: number | null = null) {
+  fault(message: string, line: number | null = null, program?: string) {
     this.stopOutputs()
     this.clearRun()
     this.status = 'alarm'
     this.alarm = message
     this.alarmLine = line
-    this.history.unshift({ message, time: new Date().toLocaleTimeString('ja-JP', { hour12: false }) })
+    this.alarmProgram = program
+    this.history.unshift({ message, time: new Date().toLocaleTimeString('en-GB', { hour12: false }) })
     this.history.length = Math.min(30, this.history.length)
     this.display = 'alarms'
     this.changed()
     return false
   }
-  reset() {
-    if (!this.powered || this.emergency) return false
-    this.stopOutputs()
-    this.clearRun()
-    this.status = this.homed ? 'ready' : 'unhomed'
-    this.alarm = ''
-    this.elapsed = 0
+  // How this control reports a program error.
+  protected raise(e: ProgramError) {
+    return this.fault('L' + (e.line + 1) + ' · ' + e.message, e.line)
+  }
+  protected resetModal() {
     this.modal = {
       ...initialModal(),
       tool: this.modal.tool,
@@ -242,6 +272,15 @@ export class Controller {
       wcs: this.modal.wcs,
     }
     this.feedOverride = this.spindleOverride = this.rapidOverride = 100
+  }
+  reset() {
+    if (!this.powered || this.emergency) return false
+    this.stopOutputs()
+    this.clearRun()
+    this.status = this.homed ? 'ready' : 'unhomed'
+    this.alarm = ''
+    this.elapsed = 0
+    this.resetModal()
     this.handle = 'axis'
     if (this.display === 'alarms' || this.display === 'graphics') this.display = 'program'
     this.changed()
@@ -250,24 +289,23 @@ export class Controller {
   // Validate again on each action. The dialog can be opened even when
   // changing the setup is blocked, so it can explain what is preventing it.
   setupBlock(blank: Blank = this.stock.blank) {
-    if (this.emergency) return '非常停止中です。解除して RESET を押してください。'
-    if (!this.powered) return '電源がオフです。POWER ON を押してください。'
-    if (this.alarm) return 'アラーム中です。内容を確認して RESET を押してください。'
+    if (this.emergency) return 'Emergency stop is active. Release it and press RESET.'
+    if (!this.powered) return 'The power is off. Press POWER ON.'
+    if (this.alarm) return 'An alarm is active. Check it, then press RESET.'
     if (this.active)
-      return (this.running ? '運転中' : '一時停止中') + 'です。運転を終了するか、RESET で中止してください。'
-    if (this.jogDir || this.jogLock) return 'ジョグを停止してください。'
+      return (this.running ? 'Running.' : 'Held.') + ' Finish the program or cancel it with RESET.'
+    if (this.jogDir) return 'Stop jogging first.'
     if (this.modal.spindle || this.modal.coolant || this.auger)
-      return '主軸・クーラント・チップコンベアを停止してください。'
+      return 'Stop the spindle, coolant and chip conveyor.'
     const error = blankError(blank)
     if (error) return error
-    const collision = setupCollision(this.machine, this.modal.tool, this.stock.blank, blank)
+    const collision = setupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
     if (!collision) return ''
-    const close = this.viseOpen ? '「バイスを閉じる」で固定してから、' : ''
-    return (
-      collision +
-      close +
-      (this.homed ? 'HANDLE JOG の +Z で工具を上げてください。' : 'POWER UP で原点復帰してください。')
-    )
+    const close = this.viseOpen ? 'Clamp with Close vise first. ' : ''
+    return collision + close + (this.homed ? this.raiseHint : 'Home the machine with POWER UP.')
+  }
+  protected get raiseHint() {
+    return 'Raise the tool with +Z in HANDLE JOG.'
   }
   toggleVise() {
     const reason = this.setupBlock()
@@ -280,8 +318,8 @@ export class Controller {
   replaceStock(blank: Blank) {
     const reason = this.setupBlock(blank)
     if (reason) return this.inform(reason)
-    if (!this.viseOpen) return this.inform('先にバイスを開いてください')
-    this.stock = new Stock(blank, this.stock.generation + 1)
+    if (!this.viseOpen) return this.inform('Open the vise first')
+    this.stock = new Stock(blank, this.stock.generation + 1, this.spec)
     this.viseOpen = false
     this.clearRun()
     this.elapsed = 0
@@ -291,16 +329,19 @@ export class Controller {
   }
   // Explicit simulator action, separate from the pendant RESET key. It must
   // not bypass the E-stop, a powered-off controller or a suspended program.
+  protected powerOnModal() {
+    return initialModal()
+  }
   protected restoreSetup() {
     if (this.active || this.emergency || !this.powered) return false
     this.reset()
     this.homed = true
     this.status = 'ready'
-    this.modal = initialModal()
-    this.machine = { ...DEFAULT_POS }
-    this.operatorZero = { ...DEFAULT_POS }
-    this.offsets = initialOffsets()
-    this.stock = new Stock(DEFAULT_BLANK, this.stock.generation + 1)
+    this.modal = this.powerOnModal()
+    this.machine = defaultPosition(this.spec)
+    this.operatorZero = { ...this.machine }
+    this.offsets = initialOffsets(this.spec)
+    this.stock = new Stock(DEFAULT_BLANK, this.stock.generation + 1, this.spec)
     this.viseOpen = false
     this.singleBlock = this.blockDelete = this.optionalStop = false
     this.doorOpen = false
@@ -329,14 +370,16 @@ export class Controller {
     this.stopOutputs()
     this.clearRun()
     this.emergency = pressed
-    if (!pressed && this.powered) return this.fault('非常停止を解除しました。RESET を押してください')
+    if (!pressed && this.powered) return this.stopReleased()
     this.status = this.powered ? 'estop' : 'off'
     this.changed()
+  }
+  protected stopReleased(): unknown {
+    return this.fault('Emergency stop released. Press RESET')
   }
   toggleDoor() {
     this.doorOpen = !this.doorOpen
     this.jogDir = 0
-    this.jogLock = false
     if (this.doorOpen) {
       if (this.running && !this.isGraphics) this.hold('door')
       if (this.active && this.doorSpindle === null) {
@@ -350,8 +393,12 @@ export class Controller {
     this.changed()
   }
   hold(reason: keyof typeof HOLD = 'feed') {
+    if (this.running && !this.isGraphics && this.tapping && reason === 'feed') {
+      this.holdPending = reason
+      this.inform('The feed hold takes effect when the tap is out of the hole')
+      return
+    }
     this.jogDir = 0
-    this.jogLock = false
     this.stock.cutting = false
     if (this.running) {
       this.status = 'hold'
@@ -360,19 +407,18 @@ export class Controller {
     }
     this.changed()
   }
-  private canMove(graphics = false, home = false) {
+  protected canMove(graphics = false, home = false) {
     if (!this.powered || this.emergency || this.alarm) return false
-    if (!graphics && this.viseOpen) return this.inform('「段取り」でバイスを閉じてください')
-    if (!home && !this.homed) return this.inform('POWER UP で原点復帰してください')
-    if (!graphics && (this.doorOpen || this.door > 0)) return this.inform('ドアを閉じてください')
+    if (!graphics && this.viseOpen) return this.inform('Close the vise in Setup')
+    if (!home && !this.homed) return this.inform('Home the machine with POWER UP')
+    if (!graphics && (this.doorOpen || this.door > 0)) return this.inform('Close the door')
     return true
   }
-  private begin(plan: Plan, kind: Controller['runKind']) {
+  protected begin(plan: Plan, kind: Controller['runKind']) {
     this.clearRun()
     this.runKind = kind
     this.plan = plan
     this.jogDir = 0
-    this.jogLock = false
     this.status = 'run'
     this.elapsed = 0
     this.graphicsPos = { ...this.machine }
@@ -396,16 +442,24 @@ export class Controller {
     }
     if (!this.canMove(graphics)) return false
     if (!graphics && this.mode !== 'MEM' && this.mode !== 'MDI')
-      return this.inform('MEMORY または MDI で実行してください')
+      return this.inform('Select MEMORY or MDI to run')
+    this.runSource = source
     try {
       return this.begin(
-        planProgram(source, this),
+        this.compile(source, this.startPoint()),
         graphics ? 'graphics' : this.mode === 'MDI' ? 'mdi' : 'program',
       )
     } catch (e) {
-      if (e instanceof ProgramError) return this.fault('L' + (e.line + 1) + ' · ' + e.message, e.line)
+      if (e instanceof ProgramError) return this.raise(e)
       throw e
     }
+  }
+  protected startPoint(): { line?: number } | undefined {
+    return undefined
+  }
+  // Homing and manual tool changes run as short internal programs.
+  protected manualPlan(source: string): Plan {
+    return planProgram(source, this)
   }
   home(axis?: Axis, initialize = false) {
     if (this.active || !this.canMove(false, true)) return false
@@ -416,21 +470,22 @@ export class Controller {
     const source = axis
       ? 'G90 G80 G00 G53 ' + axis.toUpperCase() + '0.'
       : 'G90 G80 G53 G00 Z0.\nG53 G00 X0. Y0.'
-    return this.begin(planProgram(source, this), 'home')
+    return this.begin(this.manualPlan(source), 'home')
   }
   changeTool(index: number) {
     if (this.active || !this.canMove()) return false
-    if (index < 1 || index > VF2.pockets || !Number.isInteger(index))
-      return this.inform('T1〜T20 を選択してください')
-    if (index === this.modal.tool) return this.inform('T' + index + ' は装着済みです')
+    if (index < 1 || index > this.spec.pockets || !Number.isInteger(index))
+      return this.inform('Select T1 to T' + this.spec.pockets)
+    if (index === this.modal.tool) return this.inform('T' + index + ' is already in the spindle')
     this.stopOutputs()
-    return this.begin(planProgram('T' + index + ' M06', this), 'atc')
+    return this.begin(this.manualPlan('T' + index + ' M06'), 'atc')
   }
   manualSpindle(direction: Modal['spindle'], rpm = this.modal.rpm || 1000) {
-    if (this.active) return this.inform('運転を終了するには RESET を押してください')
+    if (this.active) return this.inform('Press RESET to end the program first')
     if (direction && !this.canMove()) return false
-    if (direction && !this.modal.tool) return this.inform('工具を装着してください')
-    if (direction && (!(rpm > 0) || rpm > VF2.maxRpm)) return this.inform('回転数は 1〜8100 rpm です')
+    if (direction && !this.modal.tool) return this.inform('Load a tool first')
+    if (direction && (!(rpm > 0) || rpm > this.spec.maxRpm))
+      return this.inform('Spindle speed must be 1 to ' + this.spec.maxRpm + ' rpm')
     if (direction) this.modal.rpm = rpm
     this.modal.spindle = direction
     this.changed()
@@ -443,61 +498,67 @@ export class Controller {
     this.changed()
   }
   selectAxis(axis: Axis, direction: number) {
-    if (this.mode !== 'JOG' || this.active) return this.inform('HANDLE JOG を選択してください')
+    if (!this.jogging || this.active) return this.inform('Select HANDLE JOG')
     this.axis = axis
     this.handle = 'axis'
     if (!this.canMove()) return false
     this.jogDir = direction
-    this.jogDelay = this.jogLock ? 0 : 0.23
-    const result = this.jog(STEPS[this.step] * direction)
+    this.jogDelay = 0.23
+    const result = this.jog(this.spec.steps[this.step] * direction)
     this.changed()
     return result
   }
   releaseAxis() {
-    if (this.jogLock) return
     this.jogDir = 0
     this.stock.cutting = false
     this.changed()
   }
   jog(delta: number) {
-    if (this.mode !== 'JOG' || this.active || !this.canMove()) return false
+    if (!this.jogging || this.active || !this.canMove()) return false
     const a = this.axis
-    const value = this.machine[a] + delta
-    const end = clamp(value, -VF2.travel[a], 0)
-    const result = this.travel({ ...this.machine, [a]: end }, true)
+    const value = this.commanded[a] + delta
+    const end = clamp(value, -this.spec.travel[a], 0)
+    const result = this.travel({ ...this.commanded, [a]: end }, true)
     if (value !== end) {
       this.jogDir = 0
-      this.jogLock = false
-      this.inform(a.toUpperCase() + ' 軸の移動限界です')
+      this.overtravel(a, value > 0)
     }
     return result
+  }
+  protected overtravel(axis: Axis, _positive: boolean) {
+    this.inform(axis.toUpperCase() + ' axis travel limit')
   }
   spin(steps: number) {
     if (!this.powered || this.emergency) return
     this.wheel += steps
     if (this.handle === 'feed') this.feedOverride = clamp(this.feedOverride + steps, 1, 200)
     else if (this.handle === 'spindle') this.spindleOverride = clamp(this.spindleOverride + steps, 1, 150)
-    else if (this.handle === 'axis' && this.mode === 'JOG') this.jog(steps * STEPS[this.step])
+    else if (this.handle === 'axis' && this.jogging) this.jog(steps * this.spec.steps[this.step])
     this.changed()
   }
-  private travel(to: Point, feed: boolean) {
+  protected travel(to: Point, feed: boolean, clear = false): boolean {
+    if (clear) {
+      this.machine = { ...to }
+      return true
+    }
     const result = this.stock.sweep(
       this.physical,
-      tip(to, this.modal.tool, this.stock.origin),
+      tip(to, this.modal.tool, this.stock.origin, this.spec),
       this.modal.tool,
       feed && !!this.rpm,
     )
     if (result) {
       for (const a of AXES) this.machine[a] += (to[a] - this.machine[a]) * result.at
       return this.fault(
-        result.reason + (feed ? ' · 工具と主軸を確認' : ' · 早送りを確認'),
+        result.reason + (feed ? ' · check the tool and spindle' : ' · check the rapid move'),
         this.block?.line ?? null,
+        this.block?.program,
       )
     }
     this.machine = { ...to }
     return true
   }
-  private enterBlock() {
+  protected enterBlock() {
     const b = this.block!
     if (!this.isGraphics) {
       const toolChange = b.segments.some((s) => s.kind === 'atc')
@@ -505,20 +566,41 @@ export class Controller {
       if (b.m === 6 || b.m === 8 || b.m === 9) this.coolantOverride = null
       this.modal = { ...b.modal, coolant: this.coolantOverride ?? b.modal.coolant }
       if (toolChange) Object.assign(this.modal, { tool, h })
+      if (b.writes) this.writeOffsets(b.writes)
     }
     this.blockStarted = true
   }
+  private writeOffsets(writes: OffsetWrite[]) {
+    // New arrays let views that compare by identity notice the change.
+    const { offsets } = this
+    for (const w of writes)
+      if (w.table === 'tool') offsets.tools[w.index] = { ...offsets.tools[w.index], [w.field]: w.value }
+      else if (w.index < 0) offsets.ext = { ...w.value }
+      else offsets.work[w.index] = { ...w.value }
+  }
+  protected programEnd() {
+    this.modal.cycle = undefined
+  }
   private finishBlock() {
-    const stop = this.block!.stop
+    const { stop, segments, modal } = this.block!
+    // Tapping and boring cycles change the spindle on the way.
+    if (!this.isGraphics && segments.some((seg) => seg.spindle !== undefined))
+      this.modal.spindle = modal.spindle
     this.blockStarted = false
     this.segmentIndex = 0
     this.fraction = 0
     this.stock.cutting = false
-    if (stop === 'end' || this.blockIndex + 1 === this.plan!.blocks.length) {
+    const last = this.blockIndex + 1 === this.plan!.blocks.length
+    if (last && stop !== 'end') {
+      const { fault, loop } = this.plan!
+      if (fault) return void this.raise(fault)
+      if (loop && !this.isGraphics) return this.restart(loop)
+    }
+    if (stop === 'end' || last) {
       if (this.runKind === 'home') this.homed = this.returnHomed
       if (this.runKind === 'program' || (this.runKind === 'mdi' && stop === 'end')) {
         this.stopOutputs()
-        this.modal.cycle = undefined
+        this.programEnd()
         this.lastTime = this.elapsed
         if (this.runKind === 'program' && stop === 'end') this.parts++
       }
@@ -538,13 +620,31 @@ export class Controller {
       } else if (this.singleBlock) this.hold('block')
     }
   }
+  // M99 in a main program. Plan it again from the present state and wait for
+  // the next tick, so an empty loop cannot block the page.
+  private restart(from: { sequence?: number }) {
+    this.looped = true
+    try {
+      const plan = this.compile(this.runSource, from)
+      this.plan = plan
+      this.blockIndex = this.segmentIndex = this.fraction = this.nominalElapsed = 0
+      if (this.singleBlock) this.hold('block')
+    } catch (e) {
+      if (!(e instanceof ProgramError)) throw e
+      this.raise(e)
+    }
+  }
+  protected toolChanged(tool: number) {
+    this.modal.tool = this.modal.h = tool
+  }
   private advance(segment: Segment, dt: number) {
     const rate =
       segment.kind === 'rapid'
         ? this.rapidOverride / 100
         : segment.kind === 'feed'
-          ? Math.min(this.feedOverride / 100, VF2.maxFeed / this.block!.modal.feed)
+          ? Math.min(this.feedRate(segment), this.spec.maxFeed / this.block!.modal.feed)
           : 1
+    if (segment.spindle !== undefined && !this.isGraphics) this.modal.spindle = segment.spindle
     const duration = segment.seconds / rate
     const used = Math.min(dt, (1 - this.fraction) * duration)
     this.nominalElapsed += used * rate
@@ -556,12 +656,17 @@ export class Controller {
       if (!done)
         for (const a of AXES) pos[a] = segment.from[a] + (segment.to[a] - segment.from[a]) * this.fraction
       if (this.isGraphics) this.graphicsPos = pos
-      else if (!this.travel(pos, segment.kind === 'feed')) return 0
+      else if (!this.travel(pos, segment.kind === 'feed', segment.clear)) return 0
     }
     if (done) {
-      if (!this.isGraphics && segment.kind === 'atc') this.modal.tool = this.modal.h = segment.tool
+      if (!this.isGraphics && segment.kind === 'atc') this.toolChanged(segment.tool)
       this.segmentIndex++
       this.fraction = 0
+      if (this.holdPending && !this.tapping) {
+        const reason = this.holdPending
+        this.holdPending = null
+        this.hold(reason)
+      }
     }
     return used
   }
@@ -580,7 +685,7 @@ export class Controller {
       // One pulse immediately, then continuous feed only after a held key.
       const held = Math.max(0, seconds - this.jogDelay)
       this.jogDelay = Math.max(0, this.jogDelay - seconds)
-      if (held) this.jog((this.jogDir * JOG_FEEDS[this.step] * Math.min(held, 0.12)) / 60)
+      if (held) this.jog((this.jogDir * this.jogFeed * Math.min(held, 0.12)) / 60)
       dirty = true
     }
     if (this.running) {
@@ -588,8 +693,13 @@ export class Controller {
       // A bounded batch also handles long sequences of non-motion commands.
       for (let i = 0; i < 4000 && dt > 0 && this.running; i++) {
         if (!this.blockStarted) this.enterBlock()
+        if (!this.running) break
         if (this.segment) dt -= this.advance(this.segment, dt)
         if (this.running && !this.segment) this.finishBlock()
+        if (this.looped) {
+          this.looped = false
+          break
+        }
       }
       dirty = true
     }

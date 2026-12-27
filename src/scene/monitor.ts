@@ -1,16 +1,20 @@
 import type { Controller } from '../cnc/controller'
 import { activeCodes } from '../cnc/planner'
-import { AXES, clock, fmt, pad, TOOLS } from '../cnc/machine'
+import { AXES, clock, fmt, pad } from '../cnc/machine'
 import {
   cursorKeys,
   displayKeys,
   functions,
   jogs,
+  keyBox,
+  keyColor,
+  legends,
   letters,
   modes,
   numbers,
   overrides,
-  arrow,
+  resets,
+  shifted,
 } from '../panel/keys'
 import { canvasMap } from './parts'
 
@@ -19,6 +23,7 @@ export type MachineState = Controller & {
   readonly fileName: string
   readonly cursor: number
   readonly input: string
+  readonly screenState: string
 }
 
 // The small in-scene monitor reads the same values as the large interactive
@@ -94,7 +99,7 @@ export function cabinetMonitor() {
       .forEach((code, i) => text(code, 274, 80 + 20 * i, 17))
     text('T' + pad(s.modal.tool), 450, 82, 22)
     text('H' + pad(s.modal.h), 450, 108)
-    const t = TOOLS[s.modal.tool - 1]
+    const t = s.spec.tools[s.modal.tool - 1]
     if (t) {
       text(t.kind, 450, 138, 16, '#1c283e', 94)
       text('Ø ' + t.diameter, 450, 165)
@@ -135,49 +140,97 @@ export function cabinetMonitor() {
   return { map, update }
 }
 
+const faces: Record<string, string> = {
+  '': '#cbd3d4',
+  modekey: '#cbd3d4',
+  dark: '#9e9692',
+  blue: '#23a0d9',
+  ivory: '#efebdf',
+  amber: '#f6521b',
+}
 export function cabinetKeys() {
-  return canvasMap(1350, 886, (c) => {
-    const group = (keys: string[], cols: number, x: number, y: number, w: number, h: number) => {
-      const dx = w / cols,
-        dy = h / Math.ceil(keys.length / cols)
-      keys.forEach((key, i) => {
-        const px = x + (i % cols) * dx,
-          py = y + Math.floor(i / cols) * dy
-        if (!key) return
-        const blue =
-          key.startsWith('CHIP') ||
-          key.startsWith('CLNT') ||
-          ['HOME', 'END', 'PAGE UP', 'PAGE DOWN', 'POWER UP', 'RECOVER'].includes(key)
-        c.fillStyle = '#31373f'
-        c.beginPath()
-        c.roundRect(px + 2, py + 4, dx - 5, dy - 5, 9)
-        c.fill()
-        const gradient = c.createLinearGradient(px, py, px, py + dy)
-        gradient.addColorStop(0, '#fff')
-        gradient.addColorStop(0.16, blue ? '#89dcff' : key === 'RESET' ? '#ffb461' : '#e2e5e7')
-        gradient.addColorStop(1, blue ? '#3582a9' : key === 'RESET' ? '#e77e28' : '#9ea4a9')
-        c.fillStyle = gradient
-        c.beginPath()
-        c.roundRect(px + 4, py + 3, dx - 9, dy - 10, 7)
-        c.fill()
-        const words = (arrow[key] ?? key).split(' ')
-        c.fillStyle = '#111920'
-        c.textAlign = 'center'
-        c.textBaseline = 'middle'
-        c.font = 'bold ' + (key.length === 1 ? 34 : words.length === 1 ? 23 : 17) + 'px sans-serif'
-        words.forEach((word, n) =>
-          c.fillText(word, px + dx / 2, py + dy / 2 - 2 + (n - (words.length - 1) / 2) * 17, dx - 15),
-        )
-      })
+  const W = 1350,
+    H = 886
+  return canvasMap(W, H, (c) => {
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    const write = (text: string, x: number, y: number, size: number, color = '#1c2024', limit = 80) => {
+      c.fillStyle = color
+      c.font = 'bold ' + size + 'px sans-serif'
+      c.fillText(text, x, y, limit)
     }
-    group(functions.slice(0, 3), 3, 0, 0, 384, 80)
-    group(functions.slice(3), 4, 0, 82, 384, 152)
-    group(displayKeys, 4, 399, 27, 384, 177)
-    group(cursorKeys, 3, 399, 229, 384, 243)
-    group(modes.flat(), 5, 799, 0, 550, 472)
-    group(jogs, 5, 0, 251, 384, 251)
-    group(overrides, 4, 0, 538, 384, 344)
-    group(letters, 6, 399, 499, 599, 383)
-    group(numbers, 3, 1013, 499, 336, 383)
+    const caption = (text: string, x: number, y: number, w: number) => {
+      c.fillStyle = '#16181a'
+      c.fillRect(x, y - 7, w * 0.29, 14)
+      c.fillRect(x + w * 0.71, y - 7, w * 0.29, 14)
+      write(text, x + w / 2, y, 24, '#16181a', 160)
+    }
+    const group = (name: string, keys: string[]) =>
+      keys.forEach((key, i) => {
+        const box = keyBox(name, i)
+        const x = (box.x / 100) * W,
+          y = (box.y / 100) * H,
+          w = (box.w / 100) * W,
+          h = (box.h / 100) * H
+        const cx = x + w / 2,
+          cy = y + h / 2
+        if (!key) return write(name === 'cursor' ? 'CURSOR' : 'SPINDLE', cx, cy, 21, '#16181a', 100)
+        const color = keyColor(key, name)
+        const shape = (fill: string | CanvasGradient, inset: number) => {
+          c.fillStyle = fill
+          c.beginPath()
+          if (color === 'modekey') {
+            c.moveTo(x + inset, y + inset)
+            c.lineTo(x + w * 0.78, y + inset)
+            c.lineTo(x + w - inset, cy)
+            c.lineTo(x + w * 0.78, y + h - inset)
+            c.lineTo(x + inset, y + h - inset)
+          } else c.roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, 12 - inset)
+          c.fill()
+        }
+        shape('#77726c', -2)
+        const rim = c.createLinearGradient(x, y, x, y + h)
+        rim.addColorStop(0, '#fbfbf9')
+        rim.addColorStop(1, '#b3aea8')
+        shape(rim, 0)
+        shape(faces[color], 5)
+        const legend = legends[key]
+        if (legend) {
+          const size = Math.min(w, h)
+          c.save()
+          c.translate(cx - size / 2, cy - size / 2)
+          c.scale(size / 100, size / 100)
+          c.fillStyle = '#1c2024'
+          c.fill(new Path2D(legend.mark))
+          c.restore()
+          for (const [word, left, top] of legend.words ?? [])
+            write(word, cx + (left / 100 - 0.5) * size, cy + (top / 100 - 0.5) * size, 19)
+          return
+        }
+        const words = key === 'POWER UP' ? [key] : key.split(' ')
+        const size = key.length === 1 ? 30 : /^(F\d|RESET|FWD|STOP|REV|SHIFT)$/.test(key) ? 25 : 15
+        words.forEach((word, n) =>
+          write(
+            word,
+            cx - (color === 'modekey' ? 5 : 0),
+            cy + (n - (words.length - 1) / 2) * 17 + 1,
+            size,
+            key === 'SHIFT' ? '#e6d21f' : undefined,
+            w - 14,
+          ),
+        )
+        if (shifted[key]) write(shifted[key], x + 17, y + 16, 15, '#ffef3c')
+      })
+    group('resets', resets)
+    group('functions', functions)
+    group('display-keys', displayKeys)
+    group('cursor', cursorKeys)
+    group('modes', modes.flat())
+    group('jogs', jogs)
+    group('overrides', overrides)
+    group('letters', letters)
+    group('numbers', numbers)
+    caption('DISPLAY', 0.316 * W, 12, 0.287 * W)
+    caption('OVERRIDES', 0.003 * W, 0.634 * H, 0.289 * W)
   })
 }

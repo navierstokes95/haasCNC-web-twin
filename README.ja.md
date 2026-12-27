@@ -4,6 +4,8 @@
 
 **[ブラウザでシミュレーターを開く](https://haasvf2-web.vercel.app/)**　·　[操作ガイド](docs/operation.md)　·　[ライセンス](#ライセンスと再利用)
 
+> **画面の表示と操作ガイドは英語になりました。** 下の説明にある 段取り は **Setup**、全体・機内・加工部・上面 は **Overview / Inside / Cutting / Top**、操作ガイド は **Guide** と表示されます。左上の機種名から、FANUC 31i-B Plus 風の操作盤を備えた Hyundai WIA i-CUT 4000 も選べます。詳細は [英語版 README](README.md) と [FANUC ガイド](docs/fanuc-31i.md) を参照してください。この README は VF-2 の説明です。
+
 Haas VF-2 を参考に独立開発した、ブラウザで動く非公式の 3 軸マシニングセンタシミュレーターです。Haas Automation, Inc. との提携はなく、同社の協賛・公認も受けていません。
 
 Three.js で機械とワークを描画し、操作盤のキー、ジョグハンドル、NC プログラムを同じ仮想 CNC に接続しています。LCD の実行行、座標、主軸、テーブル、工具交換、加工面が連動します。
@@ -21,7 +23,7 @@ Three.js で機械とワークを描画し、操作盤のキー、ジョグハ�
 3. ポケットを削った後、T01 から T02 に交換して四隅に穴をあけます。完了したら **上面 → 定規** でポケット底と未加工面を順に選ぶと、高低差が 5.00 mm と表示されます。
 4. 新しい素材で試すときは、3D 画面の **段取り** で X・Y・Z 寸法と材質を選び、**バイスを開く → 交換して固定** を押します。同じ寸法の新品に交換する場合は、入力を変えずに進めます。
 
-交換しても **G54〜G59 と工具補正は保持されます**。厚さを変えたら「段取り」に表示される上面中心の Z を確認してください。原点の変更は操作盤の **OFFSET** で行います。[ワーク交換の手順と計算例](docs/operation.md#ワークを交換する)
+交換しても **G54〜G59 と工具補正は保持されます**。厚さを変えたら「段取り」に表示される上面中心の Z を確認してください。原点の変更は操作盤の **OFFSET** で行います。[ワーク交換の手順と計算例](docs/operation.md#replace-the-workpiece)
 
 ![ポケット底と未加工面の測定](docs/measurement.png)
 
@@ -98,7 +100,7 @@ vercel deploy --prod
 - [src/cnc](src/cnc) に座標変換、指令の解析、経路計画、工具径補正、運転状態、材料除去があります。描画なしでテストできます。
 - [src/panel](src/panel) にキー配列、ハンドル入力、モード、プログラム管理、LCD 表示があります。[Haas の操作盤](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-pendant.html) と [画面の説明](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-display.html) を参照しました。
 - [src/scene](src/scene) に機械外装、主軸、工具、工具交換装置、バイス、ワーク、カメラがあります。[VF-2 の仕様](https://www.haas.co.uk/machines/vf-2/) と [機械配置図](https://pub-aem.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-2_mld__1_2023.pdf) を形状と寸法の参考にしました。
-- [src/ui](src/ui) に日本語の操作ガイド、ファイル編集、シミュレーターの設定、ショートカット、合成音があります。
+- [src/ui](src/ui) に英語の操作ガイド、ファイル編集、シミュレーターの設定、ショートカット、合成音があります。
 
 ## ライセンスと再利用
 

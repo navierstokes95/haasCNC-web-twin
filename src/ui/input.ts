@@ -1,5 +1,5 @@
 import { importFile } from './Dialogs'
-import type { Pendant } from '../panel/pendant'
+import type { Operator } from '../panel/operator'
 import type { Axis } from '../cnc/machine'
 
 const normal: Record<string, string> = {
@@ -29,7 +29,7 @@ const jogKeys: Record<string, [Axis, number]> = {
   PageUp: ['z', 1],
   PageDown: ['z', -1],
 }
-export function setupInput(s: Pendant) {
+export function setupInput(s: Operator) {
   let axisKey = ''
   function down(e: KeyboardEvent) {
     if (e.isComposing || e.defaultPrevented) return
@@ -55,7 +55,7 @@ export function setupInput(s: Pendant) {
       e.preventDefault()
       if (!e.repeat) s.press('CYCLE START')
     } else if (!e.altKey && !e.ctrlKey && !e.metaKey) {
-      if (e.key === ' ' && (s.running || s.jogDir || s.jogLock)) {
+      if (e.key === ' ' && (s.running || s.jogDir)) {
         e.preventDefault()
         s.hold()
         return
@@ -70,7 +70,7 @@ export function setupInput(s: Pendant) {
       if (e.key === ' ') {
         e.preventDefault()
         if (s.mode === 'EDIT' || s.mode === 'MDI') s.press('SPACE')
-      } else if (s.mode === 'JOG' && s.display === 'position' && jogKeys[e.key]) {
+      } else if (s.arrowJog && jogKeys[e.key]) {
         e.preventDefault()
         if (!e.repeat && !axisKey) {
           axisKey = e.key
@@ -95,7 +95,6 @@ export function setupInput(s: Pendant) {
   }
   function cancelJog() {
     axisKey = ''
-    s.jogLock = false
     s.releaseAxis()
   }
   function visibility() {

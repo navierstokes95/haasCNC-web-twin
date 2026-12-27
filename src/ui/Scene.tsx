@@ -27,18 +27,18 @@ import {
   Ruler,
   X,
 } from 'lucide-react'
-import type { Pendant } from '../panel/pendant'
+import type { Operator } from '../panel/operator'
 import { createWorld, type World } from '../scene/world'
 import { clock, fmt, AXES, type Point } from '../cnc/machine'
 import type { View } from '../cnc/types'
 import { programTitle } from '../cnc/programs'
 
-type Props = { s: Pendant }
+type Props = { s: Operator }
 const views = [
-  { id: 'machine', icon: Box, name: '全体' },
-  { id: 'inside', icon: Scan, name: '機内' },
-  { id: 'tool', icon: Crosshair, name: '加工部' },
-  { id: 'top', icon: Layers2, name: '上面' },
+  { id: 'machine', icon: Box, name: 'Overview' },
+  { id: 'inside', icon: Scan, name: 'Inside' },
+  { id: 'tool', icon: Crosshair, name: 'Cutting' },
+  { id: 'top', icon: Layers2, name: 'Top' },
 ] as const
 
 function Playback({ s }: Props) {
@@ -51,19 +51,19 @@ function Playback({ s }: Props) {
   }
   return (
     <div className="playback soft">
-      <button className="file-button" title="プログラム選択・読み込み" onClick={() => s.open('programs')}>
+      <button className="file-button" title="Select or import a program" onClick={() => s.open('programs')}>
         <FileCode2 className="file-icon" size={20} />
         <span>
           <b>{title}</b>
-          <small>{mdi ? '手動データ入力' : programTitle(s.source) || 'NC プログラム'}</small>
+          <small>{mdi ? 'Manual data input' : programTitle(s.source) || 'NC program'}</small>
         </span>
         <ChevronDown size={15} />
       </button>
       <button
-        aria-label="プログラムを編集"
+        aria-label="Edit program"
         disabled={s.active}
         className="edit-button icon-btn"
-        title="プログラムを編集（F2）"
+        title="Edit program (F2)"
         onClick={() => s.open('editor')}
       >
         <Pencil size={16} />
@@ -71,9 +71,9 @@ function Playback({ s }: Props) {
       <span className="separator" />
       <div className="transport">
         <button
-          aria-label={s.status === 'hold' ? '再開' : '運転開始'}
+          aria-label={s.status === 'hold' ? 'Resume' : 'Run program'}
           disabled={s.running || s.emergency || !s.powered}
-          title="運転開始・再開（Ctrl + Enter）"
+          title="Start or resume (Ctrl + Enter)"
           className="run-btn"
           onClick={begin}
         >
@@ -81,19 +81,14 @@ function Playback({ s }: Props) {
         </button>
         <button
           className="icon-btn"
-          aria-label="一時停止"
+          aria-label="Pause"
           disabled={!s.running && !s.jogDir}
-          title="一時停止（Space）"
+          title="Pause (Space)"
           onClick={() => s.hold()}
         >
           <Pause fill="currentColor" size={18} />
         </button>
-        <button
-          className="icon-btn"
-          aria-label="リセット"
-          title="リセット（Esc）"
-          onClick={() => s.press('RESET')}
-        >
+        <button className="icon-btn" aria-label="Reset" title="Reset (Esc)" onClick={() => s.press('RESET')}>
           <RotateCcw size={18} />
         </button>
       </div>
@@ -103,7 +98,7 @@ function Playback({ s }: Props) {
           <span>/</span>
           <span>{clock(duration)}</span>
         </div>
-        <progress aria-label="運転進捗" value={s.progress} max="1" />
+        <progress aria-label="Program progress" value={s.progress} max="1" />
       </div>
     </div>
   )
@@ -177,7 +172,7 @@ export function Scene({ s }: Props) {
   }, [points])
   const [a, b] = points ?? []
   return (
-    <section aria-label="機械シミュレーター" className={'workspace view-' + s.view}>
+    <section aria-label="Machine simulator" className={'workspace view-' + s.view}>
       <div className={'world' + (points ? ' measuring' : '')} ref={host} />
       <svg ref={markers} className="probe-markers" aria-hidden="true">
         <line stroke="#bc172a" strokeWidth="2" strokeDasharray="4 3" visibility={b ? 'visible' : 'hidden'} />
@@ -203,25 +198,25 @@ export function Scene({ s }: Props) {
         </div>
         <button
           className={'soft setup-button' + (s.viseOpen ? ' vise-open' : '')}
-          title="ワークの交換・バイスの開閉"
+          title="Change the workpiece, open or close the vise"
           aria-haspopup="dialog"
           onClick={() => s.open('setup')}
         >
           {s.viseOpen ? <LockKeyholeOpen size={17} /> : <Cuboid size={18} />}
-          段取り
+          Setup
         </button>
         <div className="panel-options">
           <button
-            title="キーを拡大"
-            aria-label="キーを拡大"
+            title="Enlarge keys"
+            aria-label="Enlarge keys"
             className="soft panel-toggle"
             onClick={() => s.open('keypad')}
           >
             <Keyboard size={18} />
           </button>
           <button
-            title={s.hidePanel ? '操作盤を表示' : '操作盤を隠す'}
-            aria-label={s.hidePanel ? '操作盤を表示' : '操作盤を隠す'}
+            title={s.hidePanel ? 'Show panel' : 'Hide panel'}
+            aria-label={s.hidePanel ? 'Show panel' : 'Hide panel'}
             className="soft panel-toggle"
             onClick={() => {
               s.hidePanel = !s.hidePanel
@@ -247,20 +242,20 @@ export function Scene({ s }: Props) {
       )}
       <div className="view-tools">
         <div className="tool-stack soft">
-          <button title="ズームイン" aria-label="ズームイン" onClick={() => world.current?.zoom(0.8)}>
+          <button title="Zoom in" aria-label="Zoom in" onClick={() => world.current?.zoom(0.8)}>
             <Plus />
           </button>
-          <button title="ズームアウト" aria-label="ズームアウト" onClick={() => world.current?.zoom(1.25)}>
+          <button title="Zoom out" aria-label="Zoom out" onClick={() => world.current?.zoom(1.25)}>
             <Minus />
           </button>
-          <button title="視点をリセット" aria-label="視点をリセット" onClick={() => s.setView(s.view)}>
+          <button title="Reset view" aria-label="Reset view" onClick={() => s.setView(s.view)}>
             <Focus />
           </button>
         </div>
         <div className="tool-stack soft">
           <button
-            title={s.doorOpen ? 'ドアを閉じる' : 'ドアを開く'}
-            aria-label={s.doorOpen ? 'ドアを閉じる' : 'ドアを開く'}
+            title={s.doorOpen ? 'Close door' : 'Open door'}
+            aria-label={s.doorOpen ? 'Close door' : 'Open door'}
             aria-pressed={s.doorOpen}
             onClick={() => {
               if (s.view !== 'machine') s.setView('machine')
@@ -270,8 +265,8 @@ export function Scene({ s }: Props) {
             {s.doorOpen ? <DoorOpen /> : <DoorClosed />}
           </button>
           <button
-            title="工具経路（F3）"
-            aria-label="工具経路"
+            title="Toolpath (F3)"
+            aria-label="Toolpath"
             aria-pressed={s.showPath}
             onClick={() => s.toggleSetting(1)}
           >
@@ -279,8 +274,8 @@ export function Scene({ s }: Props) {
           </button>
           {s.view === 'top' && (
             <button
-              title="加工面の座標・深さと2点間距離"
-              aria-label="加工面を測定"
+              title="Surface position, depth and distance between two points"
+              aria-label="Measure surface"
               aria-pressed={!!points}
               disabled={s.running || !!s.jogDir}
               onClick={() => measure(points ? null : [])}
@@ -289,8 +284,8 @@ export function Scene({ s }: Props) {
             </button>
           )}
           <button
-            title="機内照明"
-            aria-label="機内照明"
+            title="Interior light"
+            aria-label="Interior light"
             aria-pressed={s.light}
             onClick={() => s.toggleSetting(2)}
           >
@@ -314,27 +309,27 @@ export function Scene({ s }: Props) {
       </svg>
       {error && (
         <div className="view-error">
-          3D 表示には WebGL 2 が必要です。ブラウザのハードウェアアクセラレーションを確認してください。
+          The 3D view needs WebGL 2. Check that hardware acceleration is enabled in your browser.
         </div>
       )}
       {points && s.view === 'top' && !s.alarm && !s.emergency ? (
         <div className="probe soft" role="status">
           <div>
-            <b>素材上面中心基準 · mm</b>
-            <button aria-label="測定を終了" title="測定を終了" onClick={() => measure(null)}>
+            <b>From top center of stock · mm</b>
+            <button aria-label="End measurement" title="End measurement" onClick={() => measure(null)}>
               <X size={16} />
             </button>
           </div>
-          {!a && <span>ワーク上で測る点を選択</span>}
+          {!a && <span>Select a point on the workpiece</span>}
           {points.map((p, i) => (
             <code key={i}>
-              {i ? 'B' : 'A'}　X {fmt(p.x, 2)}　Y {fmt(p.y, 2)}　Z {fmt(p.z, 2)}
+              {i ? 'B' : 'A'} &nbsp;X {fmt(p.x, 2)} &nbsp;Y {fmt(p.y, 2)} &nbsp;Z {fmt(p.z, 2)}
             </code>
           ))}
-          {a && !b && <span>もう1点選ぶと距離を表示</span>}
+          {a && !b && <span>Select another point for the distance</span>}
           {b && (
             <code className="delta">
-              XY 距離 {fmt(Math.hypot(a.x - b.x, a.y - b.y), 2)}　ΔZ {fmt(b.z - a.z, 2)}
+              XY distance {fmt(Math.hypot(a.x - b.x, a.y - b.y), 2)} &nbsp;ΔZ {fmt(b.z - a.z, 2)}
             </code>
           )}
         </div>
@@ -349,7 +344,7 @@ export function Scene({ s }: Props) {
       {s.hidePanel && (
         <button className="stop-cover soft" onClick={() => s.press('EMERGENCY STOP')}>
           <OctagonAlert />
-          {s.emergency ? '非常停止解除' : '非常停止'}
+          {s.emergency ? 'Release stop' : 'Emergency stop'}
         </button>
       )}
       <Playback s={s} />

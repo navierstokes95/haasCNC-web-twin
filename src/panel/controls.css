@@ -425,109 +425,130 @@
   bottom: 4.7%;
 }
 .key-group {
-  position: absolute;
   display: grid;
-  align-items: stretch;
-  gap: 0.62cqw 0.62cqw;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+}
+/* On the panel every key has its own place, measured in the photo. */
+.keypad .key-group {
+  display: contents;
+}
+.keypad .key-group > * {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--h);
 }
 .key-group .key {
-  width: 100%;
-  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0;
-  position: relative;
+  padding: 0;
+  isolation: isolate;
   font-family: var(--condensed);
-  --key-1: #e0e3e5;
-  --key-2: #bec2c5;
-  --key-3: #b3b8bd;
-  color: #11161a;
+  --face: #cbd3d4;
+  --ink: #23272b;
+  color: var(--ink);
   text-align: center;
-  line-height: 1.04;
-  letter-spacing: -0.016em;
-  font-weight: 740;
-  font-size: 1.095cqw;
-  text-shadow: 0 0.1cqw 0.09cqw #fff9;
-  background: linear-gradient(163deg, var(--key-1), var(--key-2) 60%, var(--key-3));
-  border-radius: 0.74cqw;
+  line-height: 1.12;
+  letter-spacing: 0;
+  font-weight: 620;
+  font-size: 0.9cqw;
+  /* A light silver rim around a flat colored face. */
+  background: linear-gradient(170deg, #fbfbf9, #dcdad6 45%, #a6a29d);
+  border-radius: 0.72cqw;
   box-shadow:
-    0 0.18cqw 0.07cqw 0.1cqw #363c41,
-    0 0.29cqw 0.28cqw #14181b9c,
-    0 0 0 0.13cqw #404549,
-    0 -0.18cqw 0.1cqw #ffffffbb,
-    inset 0 0.14cqw 0.11cqw 0.05cqw #fff9,
-    inset 0.15cqw 0 0.17cqw #ffffff82,
-    inset -0.09cqw -0.2cqw 0.28cqw #2c354757;
+    0 0 0 0.08cqw #8a8680,
+    0 0.12cqw 0.3cqw 0.06cqw #5d5852;
   white-space: nowrap;
   touch-action: manipulation;
+}
+.key-group .key:before {
+  content: '';
+  position: absolute;
+  inset: 0.26cqw 0.24cqw 0.3cqw;
+  z-index: -1;
+  border-radius: 0.55cqw;
+  background: linear-gradient(175deg, #ffffff66, transparent 30%), var(--face);
 }
 .key span {
   pointer-events: none;
 }
+.key-group .key.dark {
+  --face: #9e9692;
+}
 .key-group .key.blue {
-  --key-1: #9ad1e9;
-  --key-2: #5eadcd;
-  --key-3: #54a3c3;
-  color: #0e2939;
+  --face: #23a0d9;
+  --ink: #0d2532;
 }
 .key-group .key.ivory {
-  --key-1: #fefefa;
-  --key-2: #eceeea;
-  --key-3: #dededa;
+  --face: #efebdf;
 }
 .key-group .key.amber {
-  --key-1: #ffbd81;
-  --key-2: #ee9253;
-  --key-3: #df7c42;
-  color: #411c0b;
+  --face: #f6521b;
+  --ink: #2b120a;
 }
 .key-group .key:hover {
-  filter: brightness(1.12);
+  filter: brightness(1.08);
   z-index: 1;
 }
 .key-group .key:active {
-  transform: translateY(0.2cqw);
-  box-shadow:
-    0 0 0 0.13cqw #333,
-    inset 0 0.34cqw 0.38cqw #131c25a3;
+  transform: translateY(0.12cqw);
+  box-shadow: 0 0 0 0.1cqw #5d5852;
 }
+/* The real keys have no lamps. A blue rim shows what is switched on. */
 .key-group .key.selected {
-  --key-1: #3a73a9;
-  --key-2: #265888;
-  --key-3: #174576;
-  color: #fff;
-  text-shadow: 0 0.12cqw 0.1cqw #12406c;
+  background: #1668c7;
+  box-shadow:
+    0 0 0 0.16cqw #1668c7,
+    0 0 0.7cqw #2b86ee;
 }
 .key-group .key-label {
-  font-size: 1.27cqw;
-  align-self: center;
-  letter-spacing: -0.02em;
+  display: grid;
+  place-content: center;
+  font-size: 1.25cqw;
+  font-weight: 650;
+  letter-spacing: 0.05em;
 }
+.legend {
+  position: relative;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+.legend svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.legend span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  line-height: 1;
+}
+.resets,
 .functions,
-.jogs,
+.display-keys,
 .overrides {
-  left: 0;
-  width: 28.9%;
-}
-.functions {
   --n: 4;
-  --rows: 3;
-  top: 0;
-  height: 25.65%;
-  row-gap: 0.93cqw;
 }
-.functions button:first-child {
-  grid-column: span 2;
+.cursor,
+.numbers {
+  --n: 3;
 }
-.functions .key {
-  font-size: 1.04cqw;
+.modes,
+.jogs {
+  --n: 5;
 }
-.functions .key[data-name='TOOL OFFSET MEASURE'] {
-  font-size: 0.96cqw;
+.letters {
+  --n: 6;
+}
+.functions .key,
+.display-keys .key {
+  font-size: 0.82cqw;
 }
 .key-caption {
   position: absolute;
@@ -536,201 +557,97 @@
   line-height: 1;
   gap: 0.63cqw;
   font-size: 1.45cqw;
+  font-weight: 650;
   letter-spacing: 0.045em;
 }
 .key-caption:before,
 .key-caption:after {
   content: '';
-  height: 0.52cqw;
+  height: 0.75cqw;
   flex: 1;
-  border-radius: 0.15cqw;
-  background: #22272a;
-}
-.display-caption,
-.display-keys {
-  left: 30.94%;
-  width: 28.9%;
+  border-radius: 0.2cqw;
+  background: #16181a;
 }
 .display-caption {
-  top: -0.1%;
-}
-.display-keys {
-  top: 4.58%;
-  height: 16.66%;
-  --n: 4;
-  --rows: 2;
-}
-.display-keys .key {
-  font-size: 1.04cqw;
-  letter-spacing: -0.036em;
-}
-.display-keys .key[data-name='CURRENT COMMANDS'],
-.display-keys .key[data-name='DIAGNOSTIC'] {
-  font-size: 0.94cqw;
-}
-.cursor {
-  top: 25.29%;
-  left: 34.34%;
-  width: 22.5%;
-  height: 25.78%;
-  --n: 3;
-  --rows: 3;
-}
-.cursor .key {
-  font-size: 1.26cqw;
-}
-.jogs {
-  top: 29.06%;
-  height: 25.48%;
-  --n: 5;
-  --rows: 3;
-  column-gap: 0.48cqw;
-}
-.jogs .key {
-  font-size: 1.18cqw;
-  touch-action: none;
-}
-.jogs .axis {
-  font-size: 1.34cqw;
-  letter-spacing: 0;
-}
-.axis-mark {
-  position: absolute;
-  width: 1.5cqw;
-  height: 1cqw;
-  background: currentColor;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-.dir-X-p {
-  left: 0;
-  transform: rotate(-90deg);
-}
-.dir-X-n {
-  right: 0;
-  transform: rotate(90deg);
-}
-.dir-Y-p {
-  bottom: 6%;
-  left: 0;
-  transform: rotate(-135deg);
-}
-.dir-Y-n {
-  top: 6%;
-  right: 0;
-  transform: rotate(45deg);
-}
-.dir-Z-p {
-  top: 9%;
-}
-.dir-Z-n {
-  bottom: 9%;
-  transform: rotate(180deg);
-}
-.key[data-name='+X'] span:last-child {
-  transform: translateX(31%);
-}
-.key[data-name='-X'] span:last-child {
-  transform: translateX(-37%);
-}
-.key[data-name='+Z'] span:last-child {
-  transform: translateY(37%);
-}
-.key[data-name='-Z'] span:last-child {
-  transform: translateY(-40%);
+  left: 31.6%;
+  width: 28.7%;
+  top: -0.7%;
 }
 .overrides-caption {
+  left: 0.3%;
   width: 28.9%;
-  left: 0;
-  top: 59%;
+  top: 61.4%;
 }
-.overrides {
-  --n: 4;
-  --rows: 4;
-  height: 35.1%;
-  bottom: 0;
+.jogs .key {
+  font-size: 1.2cqw;
+  touch-action: none;
 }
-.overrides .key span:nth-child(2) {
-  font-size: 0.986cqw;
+.jogs .key[data-name='RAPID'] {
+  font-size: 0.95cqw;
 }
-.overrides .key span:first-child {
-  font-size: 1.27cqw;
+.keypad .jogs .key[data-name='TS RAPID'] span:last-child {
+  font-size: 1.02cqw;
 }
-.modes {
-  right: 0;
-  top: 0;
-  width: 38.2%;
-  height: 51.07%;
-  --n: 5;
-  --rows: 6;
-  grid-template-columns: 1.08fr repeat(4, 1fr);
+.keypad .overrides .key:not(.large) span:first-child {
+  font-size: 1.12cqw;
 }
-.modes .key {
-  font-size: 1.115cqw;
-  letter-spacing: -0.016em;
+.keypad .overrides .key:not(.large) span:last-child {
+  font-size: 0.82cqw;
 }
-.modes .key.modekey {
-  border-radius: 0.74cqw 1.12cqw 1.12cqw 0.74cqw;
-  font-weight: 820;
+.keypad .overrides .key[data-name^='HANDLE']:not(.large) span:nth-child(n) {
+  font-size: 0.86cqw;
 }
-.modekey:before {
+/* The mode keys are pointed at the right. */
+.key-group .key.modekey {
+  --tip: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%);
+  background: none;
+  box-shadow: none;
+  font-size: 0.82cqw;
+  padding-right: 0.55cqw;
+  filter: drop-shadow(0 0 0.06cqw #77726c) drop-shadow(0 0.12cqw 0.12cqw #5d5852);
+}
+.key-group .key.modekey:before,
+.key-group .key.modekey:after {
+  clip-path: var(--tip);
+}
+.key-group .key.modekey:after {
   content: '';
   position: absolute;
-  right: -0.35cqw;
-  top: calc(50% - 0.6cqw);
-  background: #333;
-  width: 0.46cqw;
-  height: 1.25cqw;
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  inset: 0;
+  z-index: -2;
+  border-radius: 0.72cqw;
+  background: linear-gradient(170deg, #fbfbf9, #dcdad6 45%, #a6a29d);
 }
-.letters,
-.numbers {
-  bottom: 0;
-  height: 45.17%;
-  --rows: 5;
-}
-.letters {
-  left: 30.94%;
-  width: 45.05%;
-  --n: 6;
-}
-.numbers {
-  right: 0;
-  width: 22.04%;
-  --n: 3;
+.key-group .key.modekey.selected:after {
+  background: #1668c7;
 }
 .letters .key,
 .numbers .key {
-  font-size: 2.12cqw;
-  font-weight: 730;
+  font-size: 2.05cqw;
 }
 .numbers .key:nth-last-child(-n + 3) {
-  font-size: 1.19cqw;
+  font-size: 0.98cqw;
 }
 .key-group .key.large {
-  font-size: 1.65cqw;
-  font-weight: 760;
-  letter-spacing: 0;
+  font-size: 1.62cqw;
+}
+.key-group .key[data-name='RESET'] {
+  font-size: 1.9cqw;
 }
 .key-group .key.shift {
-  font-size: 1.37cqw;
-  background: linear-gradient(#757b80, #525961);
-  color: #ffe84a;
-  text-shadow: 0 0.1cqw 0.1cqw #333;
-}
-.key-group .key.shift.selected {
-  background: #f8da3f;
-  color: #423e18;
-}
-.key-group .key.arrow {
-  font-size: 1.98cqw;
-  font-family: Arial, sans-serif;
+  font-size: 1.32cqw;
+  color: #f5e23a;
+  text-shadow: 0 0 0.1cqw #7d7000;
 }
 .shift-symbol {
   position: absolute;
-  left: 7%;
-  top: 6%;
-  color: #fff134;
+  left: 15%;
+  top: 13%;
+  color: #ffef3c;
   text-shadow: 0 0 0.17cqw #604600;
-  font-size: 1.06cqw;
-  font-weight: 900;
+  font-size: 1.1cqw;
+  font-weight: 800;
+}
+.letters .shift-symbol {
+  color: #f1df3a;
 }

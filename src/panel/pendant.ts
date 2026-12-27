@@ -1,11 +1,9 @@
-import { Controller } from '../cnc/controller'
 import { AXES, VF2, clamp, toolLength, type Axis, type ToolOffset } from '../cnc/machine'
-import { MAX_CHARS, planProgram, type Plan } from '../cnc/planner'
 import type { NCProgram } from '../cnc/programs'
-import type { Dialog, Display, Mode, View } from '../cnc/types'
+import type { Display, Mode } from '../cnc/types'
+import { Operator } from './operator'
 import { modes, shifted } from './keys'
 
-const storageKey = 'vf2-programs-v1'
 export const offsetFields = ['length', 'wear', 'diameter', 'diaWear'] as const
 const displayMap: Record<string, Display> = {
   PROGRAM: 'program',
@@ -17,132 +15,32 @@ const displayMap: Record<string, Display> = {
   SETTING: 'setting',
   GRAPHICS: 'graphics',
 }
-function readFiles(): NCProgram[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKey) || '[]')
-    if (Array.isArray(value))
-      return value.filter(
-        (item) =>
-          typeof item?.name === 'string' && typeof item?.text === 'string' && item.text.length <= MAX_CHARS,
-      )
-  } catch {
-    /* local storage may be unavailable in private browsing */
-  }
-  return []
-}
-export class Pendant extends Controller {
-  library: NCProgram[]
-  index = 0
-  listIndex = 0
-  mdi = ''
-  input = ''
+export class Pendant extends Operator {
   shift = false
-  cursor = 0
   offsetTab: 'tool' | 'work' = 'tool'
   row = 0
   column = 0
   posTab = 0
   settingIndex = 0
-  dialog: Dialog = null
-  returnDialog: Dialog = null
-  view: View = 'machine'
-  viewId = 0
-  showPath = false
-  sound = false
-  hidePanel = false
-  showControls = true
-  tempFile: NCProgram | null = null
-  private follow = false
+  // The RAPID key between the axis keys.
+  rapidJog = false
   private back: Display = 'position'
   private undoStack: { text: string; cursor: number }[] = []
-  private cache: { key: string; text: string; plan: Plan | null } | null = null
 
-  constructor(public readonly samples: NCProgram[]) {
-    super()
-    this.library = [...samples.map((p) => ({ ...p })), ...readFiles()]
+  constructor(samples: NCProgram[]) {
+    super(VF2, samples, 'vf2-programs-v1')
   }
-  get current() {
-    return this.library[this.index]
+  get arrowJog() {
+    return this.mode === 'JOG' && this.display === 'position'
   }
-  get source() {
-    return this.mode === 'MDI' ? this.mdi : this.current.text
-  }
-  get fileName() {
-    return this.mode === 'MDI' ? 'MDI' : this.current.name
-  }
-  get lines() {
-    return this.source.split('\n')
-  }
-  get preview() {
-    if (this.plan && (this.active || this.status === 'complete')) return this.plan
-    if (this.jogDir) return this.cache?.plan ?? null
-    const text = this.source
-    const key = JSON.stringify([this.machine, this.modal, this.offsets, this.blockDelete])
-    if (!this.cache || this.cache.key !== key || this.cache.text !== text) {
-      let plan: Plan | null = null
-      try {
-        plan = planProgram(text, this)
-      } catch {
-        /* Report errors on check/start. */
-      }
-      this.cache = { key, text, plan }
-    }
-    return this.cache.plan
-  }
-  private persist() {
-    if (typeof window === 'undefined') return
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(this.library.slice(this.samples.length)))
-    } catch {
-      this.inform('ブラウザに保存できないため、このセッションのみ有効です')
-    }
-  }
-  setView(view: View) {
-    this.follow = false
-    this.view = view
-    this.viewId++
-    this.changed()
-  }
-  override tick(dt: number) {
-    super.tick(dt)
-    if (!this.active) this.follow = false
-    if (this.follow && this.autoCamera && this.running && this.speed <= 10) {
-      const next = this.physical.z > 137 || this.segment?.kind === 'atc' ? 'inside' : 'tool'
-      if (next !== this.view) {
-        this.view = next
-        this.viewId++
-        this.changed()
-      }
-    }
-  }
-  open(dialog: Dialog) {
-    this.cancelJog()
-    if (dialog && dialog !== 'screen' && dialog !== 'keypad' && this.running) this.hold()
-    this.dialog = dialog
-    this.changed()
-  }
-  close() {
-    this.cancelJog()
-    this.tempFile = null
-    this.dialog = this.returnDialog
-    this.returnDialog = null
-    this.changed()
-  }
-  cancelJog() {
-    if (!this.jogLock && !this.jogDir) return
-    this.jogLock = false
-    this.releaseAxis()
-  }
-  get locked() {
-    if (this.active) return !this.inform('運転終了後または RESET 後に操作してください')
-    return false
+  override get jogFeed() {
+    return this.rapidJog ? (this.spec.rapid * this.rapidOverride) / 100 : super.jogFeed
   }
   setMode(mode: Mode) {
     if (this.locked) return
     if (this.status === 'complete') this.reset()
     this.jogDir = 0
-    this.jogLock = false
+    this.rapidJog = false
     this.handle = 'axis'
     this.mode = mode
     this.cursor = mode === 'MDI' ? Math.max(0, this.lines.length - 1) : 0
@@ -153,46 +51,11 @@ export class Pendant extends Controller {
     if (mode === 'LIST') this.listIndex = this.index
     this.changed()
   }
-  select(index: number) {
-    if (this.locked || !this.library[index]) return
-    this.index = this.listIndex = index
-    this.setMode('MEM')
-    this.close()
-  }
-  saveEdited(text: string) {
-    this.current.text = text
-    this.persist()
-  }
-  addFile(file: NCProgram) {
-    if (this.locked) return
-    let name = file.name.trim() || 'O00001.nc'
-    if (!/\.(nc|tap|gcode|txt|cnc|ngc)$/i.test(name)) name += '.nc'
-    const unique = name
-    for (let i = 2; this.library.some((p) => p.name === name); i++)
-      name = unique.replace(/\.[^.]+$/, ' (' + i + ')$&')
-    this.library.push({ name, text: file.text })
-    this.persist()
-    this.select(this.library.length - 1)
-  }
-  erase() {
-    if (this.locked) return
-    if (this.mode === 'MDI') {
-      this.mdi = ''
-      this.cursor = 0
-      this.input = ''
-      this.close()
-      return
-    }
-    if (this.listIndex < this.samples.length) return this.inform('サンプルは削除できません')
-    this.library.splice(this.listIndex, 1)
-    this.persist()
-    this.select(this.index === this.listIndex ? 0 : this.index > this.listIndex ? this.index - 1 : this.index)
-  }
   show(display: Display) {
     this.cancelJog()
     this.input = ''
     if (display === 'graphics' && this.active && !this.isGraphics)
-      return this.inform('運転中はグラフィックモードに入れません')
+      return this.inform('Graphics mode is not available while running')
     if (this.display === display) {
       if (display === 'offset') this.switchOffset(this.offsetTab === 'work' ? 'tool' : 'work')
       if (display === 'position') this.posTab = (this.posTab + 1) % 4
@@ -217,14 +80,13 @@ export class Pendant extends Controller {
   }
   putOffset(value: number) {
     if (this.locked) return
-    if (!Number.isFinite(value) || Math.abs(value) > 9999)
-      return this.inform('有効な補正値を入力してください')
+    if (!Number.isFinite(value) || Math.abs(value) > 9999) return this.inform('Enter a valid offset value')
     if (this.status === 'complete') this.reset()
     if (this.offsetTab === 'work') this.offsets.work[this.row][AXES[this.column]] = value
     else {
       const field: keyof ToolOffset = offsetFields[this.column]
       if ((field === 'length' || field === 'diameter') && value < 0)
-        return this.inform('長さと径は 0 以上で入力してください')
+        return this.inform('Length and diameter must be 0 or more')
       this.offsets.tools[this.row][field] = value
     }
     this.input = ''
@@ -242,9 +104,9 @@ export class Pendant extends Controller {
       }
       const a = AXES[this.column]
       this.putOffset(this.machine[a] - (a === 'z' ? toolLength(this.offsets, this.modal.h) : 0))
-      this.inform('G' + (54 + this.row) + ' ' + a.toUpperCase() + ' 原点を登録しました')
+      this.inform('G' + (54 + this.row) + ' ' + a.toUpperCase() + ' zero set')
     } else {
-      if (!this.modal.tool) return this.inform('工具がありません')
+      if (!this.modal.tool) return this.inform('There is no tool')
       if (!inTable || this.offsetTab !== 'tool') this.switchOffset('tool')
       this.column = 0
       this.putOffset(this.machine.z - this.offsets.work[this.modal.wcs - 54].z)
@@ -279,17 +141,16 @@ export class Pendant extends Controller {
     this.changed()
   }
   private edit(action: string) {
-    if (this.locked || (this.mode !== 'EDIT' && this.mode !== 'MDI'))
-      return this.inform('EDIT または MDI を選択してください')
+    if (this.locked || (this.mode !== 'EDIT' && this.mode !== 'MDI')) return this.inform('Select EDIT or MDI')
     const lines = this.lines
     if (action === 'UNDO') {
       const prev = this.undoStack.pop()
-      if (!prev) return this.inform('これ以上戻せません')
+      if (!prev) return this.inform('Nothing more to undo')
       if (this.mode === 'MDI') this.mdi = prev.text
       else this.current.text = prev.text
       this.cursor = prev.cursor
     } else {
-      if (!this.input && action !== 'DELETE') return this.inform('入力行にコードを入力してください')
+      if (!this.input && action !== 'DELETE') return this.inform('Type code in the input line')
       this.undoStack.push({ text: this.source, cursor: this.cursor })
       if (this.undoStack.length > 40) this.undoStack.shift()
       if (action === 'DELETE') lines.splice(this.cursor, 1)
@@ -305,44 +166,20 @@ export class Pendant extends Controller {
   }
   confirm() {
     if (this.display === 'offset') {
-      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(this.input.trim())) return this.inform('数値を入力してください')
+      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(this.input.trim())) return this.inform('Enter a number')
       return this.putOffset(Number(this.input))
     }
     if (this.display === 'setting') return this.toggleSetting(this.settingIndex)
     if (this.display === 'list') return this.select(this.listIndex)
     if (this.input) this.edit('INSERT')
   }
-  toggleSetting(i: number) {
-    if (i === 0) this.autoCamera = !this.autoCamera
-    if (i === 1) this.showPath = !this.showPath
-    if (i === 2) this.light = !this.light
-    if (i === 3) this.sound = !this.sound
-    this.changed()
-  }
-  cycle() {
-    if (this.mode === 'MDI' && this.input && !this.active && this.display !== 'offset') this.edit('INSERT')
-    const isNew = !this.active
-    const graphic = this.display === 'graphics'
-    if (!this.start(this.source, graphic)) return
-    if (isNew && this.autoCamera && this.mode === 'MEM' && !graphic && this.view === 'machine') {
-      this.setView(this.physical.z > 137 && this.speed <= 10 ? 'inside' : 'tool')
-      this.follow = true
-    }
-  }
-  get canRestore() {
-    return this.powered && !this.active && !this.emergency && !this.alarm
-  }
-  restore() {
-    if (!this.canRestore || !this.restoreSetup()) return
-    this.follow = false
-    this.shift = false
+  protected resetPanel() {
+    this.shift = this.rapidJog = false
     this.posTab = this.row = this.column = this.settingIndex = 0
     this.offsetTab = 'tool'
-    this.listIndex = this.index
-    this.setMode('MEM')
-    this.setView('machine')
-    this.close()
-    this.inform('機械とワークを初期状態に戻しました')
+  }
+  protected beforeCycle() {
+    if (this.mode === 'MDI' && this.input && !this.active && this.display !== 'offset') this.edit('INSERT')
   }
   press(key: string) {
     this.notice = ''
@@ -374,19 +211,24 @@ export class Pendant extends Controller {
     if (key === 'F2' && !this.locked) return this.open('editor')
     if (key === 'F3') return this.toggleSetting(1)
     if (key === 'F4') return this.open('screen')
-    if (key === 'TOOL OFFSET MEASURE' || key === 'PART ZERO SET') return this.measure(key.startsWith('PART'))
-    if (key === 'NEXT TOOL' || key === 'ATC FWD' || key === 'ATC REV') {
+    if (key.endsWith(' MEASURE')) return this.measure(key.startsWith('X'))
+    // T0 leaves the spindle empty.
+    if (key === 'NEXT TOOL' && /^T?0+$/i.test(this.input)) {
+      this.input = ''
+      key = 'TOOL RELEASE'
+    }
+    if (key === 'NEXT TOOL' || key === 'TURRET FWD' || key === 'TURRET REV') {
       const n = this.modal.tool || this.modal.selected || VF2.pockets
-      const next = ((n + (key === 'ATC REV' ? -2 : 0) + VF2.pockets) % VF2.pockets) + 1
+      const next = ((n + (key === 'TURRET REV' ? -2 : 0) + VF2.pockets) % VF2.pockets) + 1
       if (this.changeTool(this.input ? Number(this.input.toUpperCase().replace(/^T/, '')) : next))
         this.input = ''
       return
     }
-    if (this.viseOpen && ['TOOL RELEASE', 'JOG LOCK', 'CHIP FWD', 'CHIP REV'].includes(key))
-      return this.inform('「段取り」でバイスを閉じてください')
+    if (this.viseOpen && ['TOOL RELEASE', 'CHIP FWD', 'CHIP REV'].includes(key))
+      return this.inform('Close the vise in Setup')
     if (key === 'TOOL RELEASE') {
       if (this.active || this.rpm || !this.ok || !['MDI', 'JOG', 'ZERO'].includes(this.mode))
-        return this.inform('MDI / JOG / ZERO で主軸を停止してください')
+        return this.inform('Stop the spindle in MDI, JOG or ZERO mode')
       if (this.modal.tool) return this.open('release')
       return this.changeTool(this.modal.selected)
     }
@@ -396,7 +238,7 @@ export class Pendant extends Controller {
       return this.setMode((['EDIT', 'MEM', 'MDI', 'JOG', 'ZERO', 'LIST'] as Mode[])[modeIndex])
     if (['INSERT', 'ALTER', 'DELETE', 'UNDO'].includes(key)) return this.edit(key)
     if (key === 'BLOCK DELETE' && this.active)
-      return this.inform('ブロック削除は運転開始前に設定してください')
+      return this.inform('Set block delete before starting the program')
     if (key === 'SINGLE BLOCK') this.singleBlock = !this.singleBlock
     else if (key === 'OPTION STOP') this.optionalStop = !this.optionalStop
     else if (key === 'BLOCK DELETE') this.blockDelete = !this.blockDelete
@@ -405,11 +247,11 @@ export class Pendant extends Controller {
       const next = key === 'HANDLE FEED' ? 'feed' : key === 'HANDLE SPINDLE' ? 'spindle' : 'scroll'
       this.handle = this.handle === next ? 'axis' : next
     } else if (modes[3].includes(key)) {
-      if (this.mode !== 'JOG') return this.inform('HANDLE JOG を選択してください')
+      if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
       this.step = modes[3].indexOf(key) - 1
       this.handle = 'axis'
     } else if (key === 'ALL' || key === 'HOME G28' || key === 'SINGLE') {
-      if (this.mode !== 'ZERO' && key !== 'HOME G28') return this.inform('ZERO RETURN を選択してください')
+      if (this.mode !== 'ZERO' && key !== 'HOME G28') return this.inform('Select ZERO RETURN')
       const axis =
         key === 'SINGLE' || (key === 'HOME G28' && /^[XYZ]$/i.test(this.input)) ? this.axis : undefined
       this.input = ''
@@ -424,7 +266,7 @@ export class Pendant extends Controller {
     else if (key === 'ERASE PROGRAM') {
       if (this.locked) return
       if (this.mode !== 'MDI' && (this.display !== 'list' || this.listIndex < this.samples.length))
-        return this.inform('MDI または一覧で保存したプログラムを選択してください')
+        return this.inform('Select MDI or a saved program in the list')
       return this.open('erase')
     } else if (key === 'SHIFT') this.shift = !this.shift
     else if (key === 'CANCEL') {
@@ -440,13 +282,16 @@ export class Pendant extends Controller {
         key === 'LEFT' || key === 'RIGHT',
       )
     } else if (key.startsWith('CHIP')) {
-      if (!this.ok || this.doorOpen) return this.inform('ドアと機械状態を確認してください')
+      if (!this.ok || this.doorOpen) return this.inform('Check the door and machine state')
       this.auger = key === 'CHIP FWD' ? 1 : key === 'CHIP REV' ? -1 : 0
-    } else if (key === 'JOG LOCK') {
-      if (this.mode !== 'JOG' || !this.ok || this.doorOpen)
-        return this.inform('ドアを閉じて HANDLE JOG を選択してください')
-      this.jogLock = !this.jogLock
-      if (!this.jogLock) this.releaseAxis()
+    } else if (key === 'RAPID') {
+      if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
+      this.rapidJog = !this.rapidJog
+    } else if (key === 'X/Z') {
+      if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
+      this.cancelJog()
+      this.axis = this.axis === 'x' ? 'z' : 'x'
+      this.handle = 'axis'
     } else if (/^[+-][XYZ]$/.test(key)) {
       this.selectAxis(key[1].toLowerCase() as Axis, key[0] === '+' ? 1 : -1)
       this.releaseAxis()
@@ -464,7 +309,7 @@ export class Pendant extends Controller {
       else if (key.includes('SPINDLE'))
         this.spindleOverride = pct === 100 ? 100 : clamp(this.spindleOverride + pct, 1, 150)
       else this.feedOverride = pct === 100 ? 100 : clamp(this.feedOverride + pct, 1, 200)
-    } else return this.inform('この3軸モデルでは未装備です')
+    } else return this.inform('Not fitted on this 3-axis model')
     this.changed()
   }
   keyActive(key: string) {
@@ -476,7 +321,7 @@ export class Pendant extends Controller {
     if (key === 'OPTION STOP') return this.optionalStop
     if (key === 'BLOCK DELETE') return this.blockDelete
     if (key === 'COOLANT') return this.modal.coolant
-    if (key === 'JOG LOCK') return this.jogLock
+    if (key === 'RAPID') return this.rapidJog
     if (key === 'HANDLE SCROLL') return this.handle === 'scroll'
     if (key === 'HANDLE FEED') return this.handle === 'feed'
     if (key === 'HANDLE SPINDLE') return this.handle === 'spindle'
