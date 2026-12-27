@@ -3,7 +3,7 @@ import type { FanucPanel } from '../../fanuc/panel'
 import { batch, bolt, box, canvasMap, contact, cylinder, decal, group, m, metal, ring, tube } from '../parts'
 import { warnings, specLabel } from '../labels'
 import type { MachineState } from '../monitor'
-import { icutKeys, icutMonitor } from './monitor'
+import { DIAL_Y, icutKeys, icutMonitor, KEYS, panelPoint } from './monitor'
 
 // Outside dimensions from the brochure: 1640 x 2027 mm, base 515 mm, top cover
 // 2170 mm and signal lamp 2655 mm. Panel lines and colors are simplified.
@@ -133,54 +133,71 @@ function cabinet(parent: T.Group) {
   for (const x of [-56, 56]) box(g, m.satin, 2, 96, 2, x, 325, 35)
   box(g, m.black, 340, 246, 10, 0, 127, 30, 5)
   box(g, metal(0xf0c818, 0.1), 292, 7, 3, 0, 243, 36)
-  box(g, m.carbon, 340, 150, 10, 0, -540, 31, 4)
+  box(g, m.carbon, 340, 62, 10, 0, -565, 31, 4)
   for (const x of [-176, 176]) for (const y of [385, 60, -300, -595]) bolt(g, x, y, 30, 5)
-  decal(g, icutKeys(), 336, 455, 0, -232, 31)
-  const knob = (x: number, y: number, r: number, mat: T.Material, h = 22) =>
+  const size = { w: 336, h: (336 * KEYS.height) / KEYS.width }
+  decal(g, icutKeys(), size.w, size.h, 0, -4 - size.h / 2, 31)
+  // Place on the cabinet of a point of the operator panel, given in percent.
+  const spot = (px: number, py: number): [number, number] => {
+    const { x, y } = panelPoint(px, py)
+    return [(x / KEYS.width - 0.5) * size.w, -4 - (y / KEYS.height) * size.h]
+  }
+  const knob = ([x, y]: [number, number], r: number, mat: T.Material, h = 22) =>
     (cylinder(g, mat, r, h, x, y, 36 + h / 2).rotation.x = Math.PI / 2)
-  knob(-103, -363, 17, m.gunmetal)
-  knob(106, -363, 17, m.gunmetal)
-  knob(112, -424, 11, m.satin, 12)
-  box(g, metal(0xf0ac18, 0.1), 7, 22, 4, 112, -436, 50)
+  const dials = [spot(15.9, DIAL_Y), spot(81.6, DIAL_Y)]
+  for (const at of dials) knob(at, 19, m.gunmetal)
+  for (const [px, color] of [
+    [10.6, 0x12a94c],
+    [22.7, 0xcf1b2d],
+  ]) {
+    knob(spot(px, 89.5), 17, m.satin, 10)
+    knob(spot(px, 89.5), 12, metal(color, 0.1), 16)
+  }
+  const lock = spot(82.4, 88.6)
+  knob(lock, 13, m.satin, 12)
+  box(g, m.gunmetal, 4, 16, 16, lock[0], lock[1] - 3, 55)
+  box(g, metal(0xf0ac18, 0.1), 9, 20, 4, lock[0], lock[1] - 20, 58)
   // Socket and coiled cable of the handle unit.
-  knob(84, -540, 17, m.satin, 24)
+  knob([84, -565], 15, m.satin, 24)
   tube(g, m.black, 5, [
-    [84, -540, 60],
-    [84, -590, 95],
-    [120, -640, 80],
+    [84, -565, 60],
+    [84, -605, 95],
+    [120, -645, 80],
     [194, -560, 60],
     [226, -470, 20],
     [226, -330, -20],
   ])
-  knob(-112, -205, 30, metal(0xffc824, 0.1), 8)
+  const emergency = spot(17, 13.8)
+  knob(emergency, 29, metal(0xf4a71c, 0.1), 8)
   batch(g)
   g.userData.action = 'panel'
-  const stop = group(g, -112, -205)
-  cylinder(stop, m.red, 23, 26, 0, 0, 54).rotation.x = Math.PI / 2
-  ring(stop, m.red, 18, 5, 0, 0, 67)
+  const stop = group(g, ...emergency)
+  cylinder(stop, m.red, 24, 26, 0, 0, 54).rotation.x = Math.PI / 2
+  ring(stop, m.red, 19, 5, 0, 0, 67)
   batch(stop)
   // The handle unit hangs on the side of the machine, beside the cabinet.
   const unit = group(g, W - 624 + 22, -235, -70)
   unit.rotation.y = Math.PI / 2
-  box(unit, m.black, 112, 270, 44, 0, 0, 0, 18)
-  box(unit, m.dark, 40, 34, 16, 0, 150, -8, 3)
-  cylinder(unit, m.red, 17, 24, 24, 96, 32).rotation.x = Math.PI / 2
-  for (const x of [-26, 26]) cylinder(unit, m.gunmetal, 13, 20, x, -92, 30).rotation.x = Math.PI / 2
-  cylinder(unit, m.gunmetal, 48, 12, 0, 8, 26).rotation.x = Math.PI / 2
+  box(unit, m.black, 112, 290, 44, 0, 0, 0, 18)
+  box(unit, m.dark, 40, 34, 16, 0, 160, -8, 3)
+  cylinder(unit, m.red, 19, 26, 0, 108, 34).rotation.x = Math.PI / 2
+  for (const x of [-26, 26]) cylinder(unit, m.gunmetal, 13, 20, x, -104, 30).rotation.x = Math.PI / 2
+  cylinder(unit, m.gunmetal, 48, 20, 0, 12, 30).rotation.x = Math.PI / 2
   batch(unit)
-  const handle = group(unit, 0, 8)
-  cylinder(handle, m.chrome, 8, 24, 30, 0, 44).rotation.x = Math.PI / 2
-  ring(handle, m.satin, 40, 3, 0, 0, 34)
-  const needles = [-103, 106].map((x) => {
-    const needle = group(g, x, -363)
-    box(needle, m.ivory, 4, 17, 3, 0, 8, 59)
+  const handle = group(unit, 0, 12)
+  cylinder(handle, m.black, 8, 24, 30, 0, 50).rotation.x = Math.PI / 2
+  ring(handle, m.satin, 40, 2, 0, 0, 40)
+  const needles = dials.map((at) => {
+    const needle = group(g, ...at)
+    box(needle, m.ivory, 4, 17, 3, 0, 10, 59)
     return needle
   })
   const lcd = icutMonitor()
   decal(g, lcd.map, 292, 219, 0, 128, 36, false)
   const number = canvasMap(256, 96, () => {})
   const digits = (number.image as HTMLCanvasElement | undefined)?.getContext('2d')
-  decal(g, number, 72, 27, -18, -192, 34, false)
+  // Both are transparent, so the number needs to be painted after the panel.
+  decal(g, number, 42, 18, ...spot(42, 10.4), 34, false).renderOrder = 1
   const lamp = new T.MeshStandardMaterial({ color: 0x4da778, emissive: 0x17ef80, emissiveIntensity: 0.9 })
   cylinder(parent, lamp, 24, 190, 640, 2552, 550)
   cylinder(parent, m.satin, 24, 8, 640, 2651, 550)
@@ -198,8 +215,10 @@ function cabinet(parent: T.Group) {
     lamp.color.setHex(s.powered ? color : 0x6b777a)
     stop.position.z = s.emergency ? -11 : 0
     handle.rotation.z = (-s.wheel * Math.PI) / 50
-    needles[0].rotation.z = -T.MathUtils.degToRad(-135 + (s.feedOverride / 200) * 270)
-    needles[1].rotation.z = -T.MathUtils.degToRad(-135 + (s.spindleOverride / 150) * 270)
+    // The spindle dial is on the left. 100 % is at the top of both.
+    ;[s.spindleOverride, s.feedOverride].forEach((value, i) => {
+      needles[i].rotation.z = -T.MathUtils.degToRad((value - 100) * 1.5)
+    })
     lcd.update(state)
     const tool = s.powered ? String(s.modal.tool).padStart(3, '0') : ''
     if (tool !== shown && digits) {

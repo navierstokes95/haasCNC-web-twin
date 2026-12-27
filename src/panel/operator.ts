@@ -132,9 +132,7 @@ export abstract class Operator extends Controller {
     this.changed()
   }
   cancelJog() {
-    if (!this.jogLock && !this.jogDir) return
-    this.jogLock = false
-    this.releaseAxis()
+    if (this.jogDir) this.releaseAxis()
   }
   get locked() {
     if (this.active) return !this.inform('Wait for the program to finish or press RESET first')

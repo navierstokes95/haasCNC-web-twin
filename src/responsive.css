@@ -458,9 +458,6 @@
   border-radius: 50%;
   padding: 4px;
 }
-.modal-keypad .functions .key[data-name='TOOL OFFSET MEASURE'] {
-  font-size: 2cqw;
-}
 @media (max-width: 600px) {
   .guide-tabs {
     display: grid;

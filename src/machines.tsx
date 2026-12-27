@@ -56,7 +56,7 @@ export const machines: Record<Id, Machine> = {
     Controls: FanucControls,
     Keypad: FanucKeypad,
     Screen: FanucScreen,
-    displayKeys: functionKeys,
+    displayKeys: functionKeys.filter((key) => key !== 'CUSTOM'),
     guide: fanucGuide,
     newProgram: (s) => {
       const used = new Set(s.library.map((p) => programNumber(p.text)))

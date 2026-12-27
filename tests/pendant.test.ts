@@ -10,6 +10,7 @@ import {
   cursorKeys,
   numbers,
   jogs,
+  resets,
 } from '../src/panel/keys'
 import { ORIGIN, point, tip } from '../src/cnc/machine'
 
@@ -72,9 +73,9 @@ test('Work and tool register entry with physical tip unaffected', () => {
   assert.equal(s.work.z, physical.z - 10)
   keys(s, 'OFFSET', 'RIGHT', '-', '2', '0', '0', 'ENTER')
   assert.equal(s.offsets.work[0].y, -200)
-  keys(s, 'PART ZERO SET')
+  keys(s, 'X DIAMETER MEASURE')
   assert.equal(s.offsets.work[0].y, ORIGIN.y)
-  keys(s, 'RIGHT', 'PART ZERO SET')
+  keys(s, 'RIGHT', 'X DIAMETER MEASURE')
   assert.equal(s.work.z, 0)
   assert.deepEqual(s.physical, physical)
 })
@@ -88,9 +89,9 @@ test('Edit keys operate on the selected program, undo and re-run', () => {
   s.tick(4)
   assert.deepEqual(s.work, point(3, 0, 20))
 })
-test('ATC during feed hold resumes from same pocket, e-stop interrupts', () => {
+test('Tool change during feed hold resumes from same pocket, e-stop interrupts', () => {
   const s = panel()
-  keys(s, 'ATC FWD')
+  keys(s, 'TURRET FWD')
   s.tick(2)
   assert.equal(s.modal.tool, 1)
   assert.ok(s.toolChange > 0)
@@ -103,7 +104,7 @@ test('ATC during feed hold resumes from same pocket, e-stop interrupts', () => {
   assert.equal(s.modal.tool, 2)
   assert.equal(s.modal.h, 2)
   assert.deepEqual(s.work, tip(s.machine, 2))
-  keys(s, 'ATC REV')
+  keys(s, 'TURRET REV')
   s.tick(0.5)
   s.press('EMERGENCY STOP')
   s.tick(10)
@@ -111,7 +112,7 @@ test('ATC during feed hold resumes from same pocket, e-stop interrupts', () => {
   assert.equal(s.status, 'estop')
   assert.equal(s.modal.tool, 2)
 })
-test('Short jog taps emit a single step and held or latched jog has a clear stop', () => {
+test('Short jog taps emit a single step. RAPID speeds up a held key and a page change stops it', () => {
   const s = panel()
   keys(s, 'HANDLE JOG', '.01 10.')
   s.selectAxis('z', 1)
@@ -124,14 +125,24 @@ test('Short jog taps emit a single step and held or latched jog has a clear stop
   s.tick(0.1)
   s.releaseAxis()
   assert.ok(Math.abs(s.work.z - (70 - (0.07 * 254) / 60)) < 1e-9)
-  keys(s, 'JOG LOCK', '-Z')
-  s.tick(0.1)
+  keys(s, 'RAPID')
+  assert.ok(s.keyActive('RAPID'))
+  s.selectAxis('z', -1)
+  s.tick(0.2)
+  s.tick(0.05)
   assert.ok(s.jogDir)
   s.press('OFFSET')
   const stopped = s.work.z
+  assert.ok(stopped < 62)
   s.tick(3)
   assert.equal(s.work.z, stopped)
-  assert.equal(s.jogLock, false)
+  assert.equal(s.jogDir, 0)
+  keys(s, 'HANDLE JOG')
+  assert.equal(s.keyActive('RAPID'), false)
+  keys(s, 'X/Z')
+  assert.equal(s.axis, 'x')
+  keys(s, 'X/Z')
+  assert.equal(s.axis, 'z')
 })
 test('Stock exchange will not embed a tool. Setup restore preserves files and respects the stop latch', () => {
   const s = panel()
@@ -160,9 +171,23 @@ test('Stock exchange will not embed a tool. Setup restore preserves files and re
 })
 test('Opening tool offsets after an exchange defaults to the new tool', () => {
   const s = panel()
-  keys(s, 'ATC FWD')
+  keys(s, 'TURRET FWD')
   s.tick(8)
   s.press('OFFSET')
   assert.equal(s.row, 1)
   assert.equal(s.offsetValue(), 120)
+})
+test('Every key of the pendant responds, and T0 with NEXT TOOL removes the tool', () => {
+  const all = [...resets, ...functions, ...displayKeys, ...cursorKeys, ...modes.flat(), ...jogs]
+  all.push(...overrides, ...letters, ...numbers)
+  assert.equal(all.filter(Boolean).length, 132)
+  for (const key of all.filter(Boolean)) {
+    const s = panel()
+    s.press(key)
+    assert.equal(/Not fitted/.test(s.notice), /^TS |^[+-]C$/.test(key), key)
+  }
+  const s = panel()
+  keys(s, 'MDI', 'T', '0', 'NEXT TOOL')
+  assert.equal(s.dialog, 'release')
+  assert.equal(s.input, '')
 })

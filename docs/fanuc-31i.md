@@ -41,25 +41,28 @@ The tool change always takes 1.0 s, whatever the distance between the pockets. T
 
 ## Operator panel
 
-The display, MDI unit and operator panel follow photos of a real machine. There they are stacked in one tall cabinet. On the computer screen the operator panel stands beside the other two, and the 3D machine shows the real arrangement.
+The display, MDI unit, operator panel and handle unit follow close-up photos of a real machine, key by key. In the cabinet they are stacked. On a wide screen the simulator folds them into two rows so that the keys stay large. The 3D machine and phones show the real order.
 
-**MDI unit.** The key positions come from the photos. The legends of the first two rows (O N G P 7 8 9, X Y Z Q 4 5 6), RESET, ESC, ALTER, INSERT, HELP and PAGE ↑ are readable there. **The other legends are assumed:** the letters from the third row down, the signs, TAB, SHIFT, CTRL, ALT, CAN, DELETE, INPUT, the key that changes the screen half, and the order of the function keys.
+**MDI unit.** All legends and positions are read from the photos.
 
-**Operator panel.** The key blocks, the red key, the two square buttons, the power buttons, the tool number, the dials and the key switch are where the photo shows them. **No key legend is readable, so every assignment is assumed:**
+**Operator panel.** All legends, symbols and positions are read from the photos too. A green lamp above a key shows that it is on. What a key does is not printed on it, so these functions are our interpretation:
 
-- Modes: EDIT, MDI, MEM, HANDLE, JOG, RAPID, ZERO RTN
-- Switches: SBK (single block), BDT (block skip), OPT STOP, DRY RUN, M/C LOCK, Z LOCK, WORK LIGHT
-- Machine: SP CW, SP STOP, SP CCW, COOLANT, CHIP CONV
-- Rapid: RAPID F1, 25, 50, 100
-- START and HOLD as the square buttons, I and O as power on and off
-- The right dial, which a hand covers in the photo, as the spindle override
-- Blank keys, including the red one, exist on the machine but have no function here.
+| Key | Function here |
+| --- | --- |
+| JOG/H | Jog. Press again to change between jog and handle |
+| RAPID | Switches the axis keys to rapid traverse and back |
+| − and + with the gear | Change to the previous or next tool in a manual mode |
+| START, STOP, ORT. | Spindle clockwise, stop, and stop with orientation, in a manual mode |
+| Left dial, right dial | Spindle override 0 to 150 %, feed override 0 to 200 % |
+| Key switch | Left: programs are protected. Middle: editing is allowed. The third position is not used |
 
-**Handle unit.** The handwheel with its axis and step switches is a separate unit on a cable. Its emergency stop button is only drawn on the 3D machine.
+**On the panel, but not simulated.** These keys only show a message: STANDBY / BZ OFF, DNC, SELECT, PRG RST, H-INT, AIR, GUN, THROUGH, JET, BED, AP OFF, ECO, SMART, F1, T-MNT, ±4 and ±5 on the operator panel, and CTRL, ALT, CALC, CUSTOM and the key with nine squares on the MDI unit.
+
+**Handle unit.** Its positions are read from the photos. The markings of the two switches are not readable there, so X / Y / Z and ×1 / ×10 / ×100 are assumed.
 
 ## Screens
 
-The left half shows the position and the right half the selected function. Each half has five soft keys on the touch screen. **(OPRT)** opens the operations of the right half and **◀** or **ESC** goes back. The key with the divided rectangle switches between the position half and the last screen. G codes that the simulator does not process, such as G160 and G80.5, always show their cancelled state, and the load (LM) and tolerance values stay at 0.
+The left half shows the position and the right half the selected function. Each half has five soft keys on the touch screen. **(OPRT)** opens the operations of the right half and **◀** or **ESC** goes back. G codes that the simulator does not process, such as G160 and G80.5, always show their cancelled state, and the load (LM) and tolerance values stay at 0.
 
 | Key | Pages | Operations |
 | --- | --- | --- |
@@ -70,8 +73,6 @@ The left half shows the position and the right half the selected function. Each 
 | MESSAGE | ALARM, MSG, HISTORY | Clear the history |
 | GRAPH | GRAPH | Draw without moving the axes |
 
-CTRL, ALT, the key with nine squares and CUSTOM have no function in the simulator.
-
 ### Edit a program
 
 1. Press **EDIT** and **PROG**. The yellow cursor marks a word.
@@ -79,7 +80,7 @@ CTRL, ALT, the key with nine squares and CUSTOM have no function in the simulato
 3. End a block with **EOB**. If your text ends with EOB, the next words start a new block.
 4. To create a program type `O77` and press **INSERT**. To open one type its number and press the down arrow. To delete one type its number and press **DELETE**.
 
-**SHIFT** selects the small character of the next key. On a computer keyboard you can type directly. `;` is EOB and **Enter** presses INSERT or INPUT.
+**SHIFT** selects the small character of the next key. **ABC/abc** switches to lower case, which only applies inside comments. On a computer keyboard you can type directly. `;` is EOB and **Enter** presses INSERT or INPUT.
 
 ### Set offsets
 

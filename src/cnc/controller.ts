@@ -60,7 +60,6 @@ export class Controller {
   step = 2
   handle: Handle = 'axis'
   wheel = 0
-  jogLock = false
   jogDir = 0
   protected jogDelay = 0
   feedOverride = 100
@@ -234,7 +233,6 @@ export class Controller {
     this.auger = 0
     this.stock.cutting = false
     this.jogDir = 0
-    this.jogLock = false
     this.doorSpindle = null
     this.coolantOverride = null
   }
@@ -296,7 +294,7 @@ export class Controller {
     if (this.alarm) return 'An alarm is active. Check it, then press RESET.'
     if (this.active)
       return (this.running ? 'Running.' : 'Held.') + ' Finish the program or cancel it with RESET.'
-    if (this.jogDir || this.jogLock) return 'Stop jogging first.'
+    if (this.jogDir) return 'Stop jogging first.'
     if (this.modal.spindle || this.modal.coolant || this.auger)
       return 'Stop the spindle, coolant and chip conveyor.'
     const error = blankError(blank)
@@ -382,7 +380,6 @@ export class Controller {
   toggleDoor() {
     this.doorOpen = !this.doorOpen
     this.jogDir = 0
-    this.jogLock = false
     if (this.doorOpen) {
       if (this.running && !this.isGraphics) this.hold('door')
       if (this.active && this.doorSpindle === null) {
@@ -402,7 +399,6 @@ export class Controller {
       return
     }
     this.jogDir = 0
-    this.jogLock = false
     this.stock.cutting = false
     if (this.running) {
       this.status = 'hold'
@@ -423,7 +419,6 @@ export class Controller {
     this.runKind = kind
     this.plan = plan
     this.jogDir = 0
-    this.jogLock = false
     this.status = 'run'
     this.elapsed = 0
     this.graphicsPos = { ...this.machine }
@@ -508,13 +503,12 @@ export class Controller {
     this.handle = 'axis'
     if (!this.canMove()) return false
     this.jogDir = direction
-    this.jogDelay = this.jogLock ? 0 : 0.23
+    this.jogDelay = 0.23
     const result = this.jog(this.spec.steps[this.step] * direction)
     this.changed()
     return result
   }
   releaseAxis() {
-    if (this.jogLock) return
     this.jogDir = 0
     this.stock.cutting = false
     this.changed()
@@ -527,7 +521,6 @@ export class Controller {
     const result = this.travel({ ...this.commanded, [a]: end }, true)
     if (value !== end) {
       this.jogDir = 0
-      this.jogLock = false
       this.overtravel(a, value > 0)
     }
     return result

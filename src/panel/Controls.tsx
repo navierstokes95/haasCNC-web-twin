@@ -1,15 +1,18 @@
-import { memo, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
-  arrow,
   cursorKeys,
   displayKeys,
   explanation,
   functions,
   jogs,
+  keyBox,
+  keyColor,
+  legends,
   letters,
   modes,
   numbers,
   overrides,
+  resets,
   shifted,
 } from './keys'
 import type { Operator } from './operator'
@@ -174,36 +177,35 @@ function Hardware({ s }: Props) {
 const Key = memo(function Key({
   s,
   name,
+  index,
   active,
   kind,
 }: {
   s: Pendant
   name: string
+  index: number
   active: boolean
   kind: string
 }) {
-  if (!name) return <span className="key-label">{kind === 'cursor' ? 'CURSOR' : 'SPINDLE'}</span>
+  const { x, y, w, h } = keyBox(kind, index)
+  const place = { '--x': x + '%', '--y': y + '%', '--w': w + '%', '--h': h + '%' } as CSSProperties
+  if (!name)
+    return (
+      <span className="key-label" style={place}>
+        {kind === 'cursor' ? 'CURSOR' : 'SPINDLE'}
+      </span>
+    )
   const axis = /^[+-][XYZ]$/.test(name)
-  const mode = modes.some((row) => row[0] === name)
-  const blue =
-    ['POWER UP', 'RECOVER', 'HOME', 'PAGE UP', 'PAGE DOWN', 'END'].includes(name) ||
-    name.startsWith('CLNT') ||
-    name.startsWith('CHIP') ||
-    name === 'AUX CLNT'
-  const white = axis || name === 'JOG LOCK' || name.includes('A/C') || kind === 'cursor'
-  const label = arrow[name] ?? name
-  const color = blue ? 'blue' : white ? 'ivory' : name === 'RESET' ? 'amber' : mode ? 'modekey' : ''
-  const big = /^F\d$|^RESET$|^FWD$|^STOP$|^REV$|^SHIFT$/.test(name)
+  const legend = legends[name]
   const title = explanation(name)
   return (
     <button
+      style={place}
       className={[
         'key',
-        color,
-        big ? 'large' : '',
+        keyColor(name, kind),
+        /^F\d$|^RESET$|^FWD$|^STOP$|^REV$/.test(name) ? 'large' : '',
         active ? 'selected' : '',
-        arrow[name] ? 'arrow' : '',
-        axis ? 'axis' : '',
         name === 'SHIFT' ? 'shift' : '',
       ].join(' ')}
       data-name={name}
@@ -225,18 +227,28 @@ const Key = memo(function Key({
       }}
     >
       {shifted[name] && <span className="shift-symbol">{shifted[name]}</span>}
-      {axis && <span className={'axis-mark dir-' + name[1] + '-' + (name[0] === '+' ? 'p' : 'n')} />}
-      {label.split(' ').map((word, i) => (
-        <span key={i}>{word}</span>
-      ))}
+      {legend ? (
+        <span className="legend">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d={legend.mark} />
+          </svg>
+          {legend.words?.map(([word, left, top]) => (
+            <span key={word} style={{ left: left + '%', top: top + '%' }}>
+              {word}
+            </span>
+          ))}
+        </span>
+      ) : (
+        (name === 'POWER UP' ? [name] : name.split(' ')).map((word, i) => <span key={i}>{word}</span>)
+      )}
     </button>
   )
 })
 function Keys({ s, kind, keys }: { s: Pendant; kind: string; keys: string[] }) {
   return (
     <div className={'key-group ' + kind}>
-      {keys.map((name) => (
-        <Key key={name} name={name} s={s} active={s.keyActive(name)} kind={kind} />
+      {keys.map((name, i) => (
+        <Key key={name} name={name} index={i} s={s} active={s.keyActive(name)} kind={kind} />
       ))}
     </div>
   )
@@ -274,6 +286,7 @@ export function Controls({ s }: Props) {
           <Screen s={s} />
         </div>
         <div className="keypad">
+          <Keys s={s} kind="resets" keys={resets} />
           <Keys s={s} kind="functions" keys={functions} />
           <div className="key-caption display-caption">DISPLAY</div>
           <Keys s={s} kind="display-keys" keys={displayKeys} />
@@ -296,7 +309,7 @@ const sections = [
   { name: 'Jog', groups: ['jogs'] },
   { name: 'Letters', groups: ['letters'] },
   { name: 'Numbers', groups: ['numbers'] },
-  { name: 'Functions', groups: ['functions', 'overrides'] },
+  { name: 'Functions', groups: ['resets', 'functions', 'overrides'] },
 ]
 const layouts: Record<string, string[]> = {
   modes: modes.flat(),
@@ -305,6 +318,7 @@ const layouts: Record<string, string[]> = {
   jogs,
   letters,
   numbers,
+  resets,
   functions,
   overrides,
 }

@@ -1,5 +1,6 @@
 import { AXES, fmt, pad } from '../../cnc/machine'
-import { mdiKeys, operatorBlocks } from '../../fanuc/keys'
+import { captionSymbols, mdiSymbols, panelSymbols, type Symbol } from '../../fanuc/icons'
+import { mdiKeys, operatorKeys } from '../../fanuc/keys'
 import { fanucCodes } from '../../fanuc/planner'
 import type { FanucPanel } from '../../fanuc/panel'
 import { canvasMap } from '../parts'
@@ -91,96 +92,150 @@ export function icutMonitor() {
 }
 
 // MDI unit above the operator panel, as on the upright cabinet of the machine.
-// The panel part uses the coordinates of the reference photo.
-export const PANEL_TOP = 410
+// Both use the key positions measured in the reference photos.
+export const KEYS = { width: 720, height: 1106, mdi: 398, panel: 404 }
+// Canvas position of a point of the operator panel, given in percent.
+export const panelPoint = (x: number, y: number) => ({
+  x: (x / 100) * KEYS.width,
+  y: KEYS.panel + (y / 100) * (KEYS.height - KEYS.panel),
+})
 export function icutKeys() {
-  return canvasMap(720, 1100, (c) => {
+  return canvasMap(KEYS.width, KEYS.height, (c) => {
     c.textAlign = 'center'
-    const key = (x: number, y: number, w: number, h: number, color: string, ink: string, label = '') => {
-      c.fillStyle = '#08090a'
-      c.beginPath()
-      c.roundRect(x, y, w + 3, h + 4, 5)
-      c.fill()
+    const symbol = (of: Symbol | undefined, x: number, y: number, size: number, ink: string) => {
+      if (!of) return
+      c.save()
+      c.translate(x - size / 2, y - size / 2)
+      c.scale(size / 24, size / 24)
+      c.strokeStyle = c.fillStyle = ink
+      c.lineWidth = 1.8
+      if (of.line) c.stroke(new Path2D(of.line))
+      if (of.fill) c.fill(new Path2D(of.fill), 'evenodd')
+      c.restore()
+    }
+    const text = (label: string, x: number, y: number, size: number, ink: string, limit = 60, bold = '') => {
+      c.fillStyle = ink
+      c.font = bold + size + 'px Arial, sans-serif'
+      c.fillText(label, x, y, limit)
+    }
+    const cap = (color: string, x: number, y: number, w: number, h: number, r = 5) => {
       c.fillStyle = color
       c.beginPath()
-      c.roundRect(x, y, w, h, 5)
+      c.roundRect(x, y, w, h, r)
       c.fill()
-      c.fillStyle = ink
-      const words = label.split(' ')
-      const size = label.length === 1 ? 24 : 12
-      c.font = (size > 20 ? '' : 'bold ') + size + 'px Arial, sans-serif'
-      words.forEach((word, n) =>
-        c.fillText(word, x + w / 2, y + h / 2 + size * 0.35 + (n - (words.length - 1) / 2) * size, w - 4),
-      )
     }
-    c.fillStyle = '#29282a'
-    c.fillRect(0, 0, 720, PANEL_TOP - 8)
+    c.fillStyle = '#4c4945'
+    c.fillRect(0, 0, KEYS.width, KEYS.mdi)
+    for (const x of [16, KEYS.width - 16])
+      for (const y of [16, KEYS.mdi - 16]) cap('#1d1c1b', x - 9, y - 9, 18, 18, 9)
     for (const k of mdiKeys) {
+      const x = (k.x / 100) * KEYS.width,
+        y = (k.y / 100) * KEYS.mdi,
+        w = (k.w / 100) * KEYS.width
+      cap('#0b0b0b', x - 2, y - 2, w + 5, 44)
+      const reset = k.name === 'RESET'
+      cap(reset ? '#f3f0e6' : '#222223', x, y, w, 39)
+      const ink = reset ? '#8d8d8a' : '#f3f4f4'
+      const middle = x + w / 2
       const fn = k.group === 'function'
-      const white = k.name === 'RESET'
-      const x = 28 + k.x * 0.555,
-        y = 22 + k.y * 0.47
-      key(
-        x,
-        y,
-        44 * (k.w ?? 1),
-        43,
-        white ? '#f2f3f0' : '#17181a',
-        white ? '#333' : '#eceded',
-        fn ? '' : k.name,
-      )
-      if (!fn) continue
-      c.strokeStyle = '#eceded'
-      c.lineWidth = 3
-      c.strokeRect(x + 12, y + 11, 20, 20)
-      c.font = 'bold 10px Arial, sans-serif'
-      c.fillText(k.name, x + 22, y + 57, 47)
-    }
-    c.fillStyle = '#303235'
-    c.fillRect(0, PANEL_TOP, 720, 1100 - PANEL_TOP)
-    const px = (x: number) => x * 0.6
-    const py = (y: number) => PANEL_TOP + (y - 60) * 0.42
-    const block = (names: string[], cols: number, x: number, y: number) =>
-      names.forEach((name, i) => {
-        if (!name) return
-        const red = name === '?red'
-        const at = [px(x + (i % cols) * 86), py(y + Math.floor(i / cols) * 131)] as const
-        c.fillStyle = '#121415'
-        c.fillRect(at[0] + 13, at[1] - 9, 16, 5)
-        key(
-          ...at,
-          42,
-          38,
-          red ? '#c04052' : '#cfd1d0',
-          '#1b1d1f',
-          name.startsWith('?') ? '' : name.replace('RAPID ', ''),
-        )
-      })
-    block(operatorBlocks.machine, 3, 115, 600)
-    block(operatorBlocks.modes, 3, 400, 370)
-    block(operatorBlocks.switches, 3, 685, 380)
-    block(operatorBlocks.rapid, 2, 975, 520)
-    block(operatorBlocks.axes, 4, 455, 990)
-    const square = (x: number, y: number, face: string, label: string) => {
-      key(px(x), py(y), 66, 50, '#dcdedf', '#111')
-      key(px(x) + 7, py(y) + 6, 52, 37, face, face === '#15203a' ? '#dfe5f2' : '#1b1d1f', label)
-    }
-    square(100, 395, '#a9acae', 'START')
-    square(235, 395, '#a9acae', 'HOLD')
-    square(1005, 150, '#ffffff', 'I')
-    square(1005, 315, '#15203a', 'O')
-    for (const [x, steps] of [
-      [230, 20],
-      [980, 15],
-    ])
-      for (let i = 0; i <= steps; i++) {
-        const a = ((-135 + (270 * i) / steps) * Math.PI) / 180
-        c.strokeStyle = '#eef0f2'
-        c.lineWidth = 3
-        c.beginPath()
-        c.moveTo(px(x) + Math.sin(a) * 54, py(1130) - Math.cos(a) * 54)
-        c.lineTo(px(x) + Math.sin(a) * 65, py(1130) - Math.cos(a) * 65)
-        c.stroke()
+      if (k.name === 'SPACE') continue
+      if (k.group === 'address' && k.name.length === 1) {
+        text(k.name, x + w * 0.68, y + 30, 22, ink)
+        if (k.small?.length === 1) text(k.small, x + w * 0.25, y + 14, 12, ink)
+        symbol(mdiSymbols[k.name], x + 11, y + 27, 14, ink)
+        continue
       }
+      const icon = mdiSymbols[k.name]
+      const word = fn
+        ? { CUSTOM: 'S1', SYSTEM: 'S2' }[k.name]
+        : icon && /UP|DOWN|LEFT|RIGHT|MENU/.test(k.name)
+          ? ''
+          : k.name
+      symbol(icon, middle, y + (word ? 14 : 20), fn ? 27 : 20, ink)
+      if (word) text(word, middle, y + (icon ? 34 : 24), icon ? 9 : fn ? 18 : 12, ink, w - 4)
+      if (!fn) continue
+      text(k.name, middle - 9, y + 56, 10, ink, 28, 'bold ')
+      symbol({ line: 'M2 2H22V22H2Z' + captionSymbols[k.name] }, middle + 14, y + 52, 13, ink)
+    }
+    c.fillStyle = '#34363a'
+    c.fillRect(0, KEYS.panel, KEYS.width, KEYS.height - KEYS.panel)
+    const ink = '#1d1f21'
+    for (const { name, label, ...at } of operatorKeys) {
+      const { x, y } = panelPoint(at.x, at.y)
+      const red = name === 'SP STOP'
+      // Metal key with two cut corners.
+      const plate = (color: string, r: number) => {
+        c.fillStyle = color
+        c.beginPath()
+        c.moveTo(x - r + 6, y - r)
+        c.lineTo(x + r, y - r)
+        c.lineTo(x + r, y + r - 6)
+        c.lineTo(x + r - 6, y + r)
+        c.lineTo(x - r, y + r)
+        c.lineTo(x - r, y - r + 6)
+        c.fill()
+      }
+      plate('#111315', 23)
+      plate(red ? '#dc333d' : '#cbcbc6', 21)
+      const plain = name === 'F1 KEY'
+      symbol(panelSymbols[name], x, y - 6, 24, red ? '#fff' : ink)
+      text(label, x, y + (plain ? 7 : 17), plain ? 20 : 10, red ? '#fff' : ink, 40, 'bold ')
+    }
+    const square = (
+      px: number,
+      py: number,
+      face: string,
+      frame: string,
+      of: string,
+      label: string,
+      color = ink,
+    ) => {
+      const { x, y } = panelPoint(px, py)
+      cap('#0e0f11', x - 41, y - 34, 82, 68, 3)
+      cap(frame, x - 35, y - 28, 70, 56, 3)
+      cap(face, x - 27, y - 20, 54, 40, 2)
+      symbol(panelSymbols[of], x, y - 6, 18, color)
+      text(label, x, y + (of ? 15 : 7), of ? 9 : 20, color, 50, 'bold ')
+    }
+    square(10.8, 27.6, '#e9edf0', '#dcd8d1', 'STANDBY', 'STANDBY')
+    square(22.9, 27.6, '#81868c', '#dcd8d1', 'PANEL RESET', 'RESET')
+    square(87, 9.9, '#fbfdff', '#dcd8d1', '', 'I')
+    square(87, 20, '#1a2133', '#343b4d', '', 'O', '#8b93a4')
+    const window_ = panelPoint(35.7, 7.6)
+    cap('#1b1d1f', window_.x, window_.y, 92, 40, 2)
+    cap('#1f2123', window_.x + 129, window_.y, 158, 40, 2)
+    const white = '#f2f4f5'
+    const mark = panelPoint(49, 54)
+    c.strokeStyle = white
+    c.lineWidth = 2
+    c.strokeRect(mark.x - 77, mark.y, 154, 0)
+    symbol(panelSymbols.REF, mark.x, mark.y, 16, white)
+    ;[...'XYZ45'].forEach((label, i) => text(label, mark.x - 77 + i * 38.5, mark.y + 32, 13, white))
+    for (const [px, max, of] of [
+      [15.9, 150, 'SPINDLE'],
+      [81.6, 200, 'FEED'],
+    ] as const) {
+      const { x, y } = panelPoint(px, DIAL_Y)
+      symbol(panelSymbols[of], x - 10, y - 86, 24, white)
+      text('%', x + 16, y - 79, 18, white)
+      cap('#55595d', x - 73, y - 73, 146, 146, 73)
+      cap('#1c1e21', x - 46, y - 46, 92, 92, 46)
+      for (let value = 0; value <= max; value += 10) {
+        const a = ((value - 100) * 1.5 * Math.PI) / 180
+        c.beginPath()
+        c.moveTo(x + Math.sin(a) * 46, y - Math.cos(a) * 46)
+        c.lineTo(x + Math.sin(a) * 53, y - Math.cos(a) * 53)
+        c.stroke()
+        text(String(value), x + Math.sin(a) * 62, y - Math.cos(a) * 62 + 3, 9, white)
+      }
+    }
+    symbol(panelSymbols['CYCLE START'], panelPoint(10.6, 0).x, panelPoint(0, 82.4).y, 24, white)
+    symbol(panelSymbols['FEED HOLD'], panelPoint(22.7, 0).x, panelPoint(0, 82.4).y, 24, white)
+    ;['KEY LOCK', 'KEY EDIT', 'KEY SET'].forEach((of, i) => {
+      const { x, y } = panelPoint(78.3 + i * 4.1, 82)
+      symbol(panelSymbols[of], x, y, 22, white)
+    })
   })
 }
+// Height of the two override dials on the operator panel, in percent.
+export const DIAL_Y = 69.8

@@ -1,58 +1,22 @@
 import type { Mode } from '../cnc/types'
 
-// MDI unit of the machine in the reference photos. x and y are the position on
-// a 1200 x 800 plate measured from the photo. col and row place the key in the
-// compact grid used on phones, where CTRL and ALT are left out.
+// MDI unit, read key by key from photos of a real i-CUT 4000. The numbers in
+// `mdiKeys` are the upper left corners of the keys in the photo. col and row
+// place a key in the compact grid used on phones, which leaves out CTRL and ALT.
 export type MdiKey = {
   name: string
   // Entered after SHIFT.
   small?: string
+  // Position and size in percent of the plate.
   x: number
   y: number
-  w?: number
+  w: number
   col?: number
   row?: number
+  span?: number
   group: 'address' | 'edit' | 'side' | 'cursor' | 'function'
 }
-const COLUMNS = [132, 217, 302, 387, 505, 592, 682]
-const ROWS = [10, 128, 246, 364, 480, 597]
-// The first two rows are readable in the photo. The others are assumed.
-export const addressKeys: [string, string?][] = [
-  ['O', '('],
-  ['N', ')'],
-  ['G', 'E'],
-  ['P', 'C'],
-  ['7', 'HOME'],
-  ['8', ';'],
-  ['9', ':'],
-  ['X', 'U'],
-  ['Y', 'V'],
-  ['Z', 'W'],
-  ['Q', '?'],
-  ['4', '"'],
-  ['5', "'"],
-  ['6', '|'],
-  ['I'],
-  ['J'],
-  ['K'],
-  ['R', 'A'],
-  ['1', '['],
-  ['2'],
-  ['3', ']'],
-  ['M'],
-  ['S'],
-  ['T'],
-  ['L'],
-  ['-', '+'],
-  ['0', '*'],
-  ['.'],
-  ['F'],
-  ['D'],
-  ['H'],
-  ['B'],
-  ['=', '#'],
-  ['EOB'],
-]
+const PLATE = { x: 12, y: 380, w: 1391, h: 786 }
 const at = (
   group: MdiKey['group'],
   name: string,
@@ -60,70 +24,158 @@ const at = (
   y: number,
   col?: number,
   row?: number,
-): MdiKey => ({ group, name, x, y, col, row })
-export const functionKeys = ['POS', 'PROG', 'OFS/SET', 'SYSTEM', 'MESSAGE', 'GRAPH', 'CUSTOM']
-export const mdiKeys: MdiKey[] = [
-  at('side', 'RESET', 8, 5, 1, 7),
-  at('side', 'ESC', 14, 160, 1, 8),
-  at('side', 'TAB', 14, 278, 2, 8),
-  at('side', 'SHIFT', 14, 393, 2, 7),
-  at('side', 'CTRL', 14, 510),
-  at('side', 'ALT', 14, 628),
-  ...addressKeys.map(([name, small], i) => ({
-    ...at('address', name, COLUMNS[i % 7], ROWS[Math.floor(i / 7)], (i % 7) + 1, Math.floor(i / 7) + 1),
-    small,
-  })),
-  at('edit', 'CAN', COLUMNS[6], ROWS[4], 7, 5),
-  { ...at('address', ',', COLUMNS[0], ROWS[5], 1, 6), small: '@' },
-  { ...at('address', '/', COLUMNS[1], ROWS[5], 2, 6), small: '&' },
-  { ...at('address', 'SPACE', COLUMNS[2], ROWS[5], 3, 6), w: 2 },
-  at('edit', 'ALTER', 802, 10, 3, 7),
-  at('edit', 'INSERT', 802, 130, 4, 7),
-  at('edit', 'DELETE', 802, 250, 3, 8),
-  at('edit', 'INPUT', 802, 490, 4, 8),
-  at('cursor', 'HELP', 1015, 10, 5, 8),
-  at('cursor', 'MENU', 1105, 10, 6, 8),
-  at('cursor', 'PAGE UP', 925, 160, 5, 6),
-  at('cursor', 'PAGE DOWN', 925, 280, 7, 6),
-  at('cursor', 'WINDOW', 1105, 255, 7, 8),
-  at('cursor', 'LEFT', 925, 435, 5, 7),
-  at('cursor', 'UP', 1015, 375, 6, 6),
-  at('cursor', 'DOWN', 1015, 500, 6, 7),
-  at('cursor', 'RIGHT', 1105, 440, 7, 7),
-  ...functionKeys.map((name, i) => at('function', name, 570 + 89 * i, 650, i + 1, 9)),
-]
-export const modeKeys: Record<string, Mode> = {
-  EDIT: 'EDIT',
-  MEM: 'MEM',
-  MDI: 'MDI',
-  HANDLE: 'HND',
-  JOG: 'JOG',
-  RAPID: 'RAPID',
-  'ZERO RTN': 'ZERO',
-}
-export const rapidKeys = ['RAPID F1', 'RAPID 25', 'RAPID 50', 'RAPID 100']
-// Blocks of the operator panel as they are arranged in the photo. '' is an
-// empty place and '?' a key whose legend is not readable there. The names are
-// the usual ones, so the assignment to the places is an assumption.
-export const operatorBlocks = {
-  modes: ['EDIT', 'MDI', 'MEM', 'HANDLE', 'JOG', 'RAPID', '?red', 'ZERO RTN', '?', '', '?', ''],
-  switches: [
-    'SBK',
-    'BDT',
-    'OPT STOP',
-    'DRY RUN',
-    'M/C LOCK',
-    'Z LOCK',
-    'WORK LIGHT',
-    '?',
-    '?',
-    '?',
-    '?',
-    '?',
+  width = 76,
+): MdiKey => ({
+  group,
+  name,
+  x: ((x - PLATE.x) / PLATE.w) * 100,
+  y: ((y - PLATE.y) / PLATE.h) * 100,
+  w: (width / PLATE.w) * 100,
+  col,
+  row,
+})
+const COLUMNS = [238, 329, 420, 511, 633, 723, 811]
+const ROWS = [484, 576, 669, 762, 854, 947]
+// Large character, then the small one above it.
+const addressKeys: [string, string?][][] = [
+  [
+    ['O', '('],
+    ['N', ')'],
+    ['G', 'E'],
+    ['P', 'C'],
+    ['7', 'HOME'],
+    ['8', ';'],
+    ['9', ':'],
   ],
-  machine: ['SP CW', 'SP STOP', 'SP CCW', 'COOLANT', 'CHIP CONV', '?'],
-  rapid: [...rapidKeys, '?', '?'],
-  axes: ['-X', '+X', '-Y', '+Y', '', '-Z', '+Z', ''],
+  [
+    ['X', 'U'],
+    ['Y', 'V'],
+    ['Z', 'W'],
+    ['Q', '?'],
+    ['4', '"'],
+    ['5', "'"],
+    ['6', '|'],
+  ],
+  [
+    ['I', ','],
+    ['J', 'A'],
+    ['K', '@'],
+    ['R', '-'],
+    ['1', 'END'],
+    ['2', '{'],
+    ['3', '}'],
+  ],
+  [
+    ['M', '#'],
+    ['S', '='],
+    ['T', '*'],
+    ['L', '+'],
+    ['-', '^'],
+    ['0', '<'],
+    ['.', '>'],
+  ],
+  [['F', '['], ['D', ']'], ['H', '&'], ['B', '%'], ['/', '`'], ['EOB']],
+  [
+    ['~', '\\'],
+    ['!', '$'],
+  ],
+]
+export const functionKeys = ['POS', 'PROG', 'OFS/SET', 'MESSAGE', 'GRAPH', 'CUSTOM', 'SYSTEM']
+export const mdiKeys: MdiKey[] = [
+  at('side', 'RESET', 113, 486, 1, 7),
+  at('side', 'ESC', 113, 607, 1, 8),
+  at('side', 'ABC/abc', 114, 700, 2, 8),
+  at('side', 'SHIFT', 114, 794, 2, 7),
+  at('side', 'CTRL', 115, 886),
+  at('side', 'ALT', 116, 978),
+  ...addressKeys.flatMap((row, r) =>
+    row.map(([name, small], c) => ({ ...at('address', name, COLUMNS[c], ROWS[r], c + 1, r + 1), small })),
+  ),
+  at('edit', 'CAN', COLUMNS[6], ROWS[4], 7, 5),
+  { ...at('address', 'SPACE', COLUMNS[2], ROWS[5], 3, 6, 165), span: 2 },
+  { ...at('edit', 'ALTER', 931, 482, 3, 7), small: 'CALC' },
+  at('edit', 'INSERT', 931, 574, 4, 7),
+  at('edit', 'DELETE', 931, 667, 3, 8),
+  at('edit', 'INPUT', 932, 851, 4, 8),
+  at('cursor', 'HELP', 1141, 481, 6, 8),
+  at('cursor', 'MENU', 1230, 481, 7, 8),
+  at('cursor', 'PAGE UP', 1052, 596, 5, 6),
+  at('cursor', 'PAGE DOWN', 1052, 688, 7, 6),
+  at('cursor', 'TAB', 1230, 663, 5, 8),
+  at('cursor', 'LEFT', 1053, 802, 5, 7),
+  at('cursor', 'UP', 1142, 756, 6, 6),
+  at('cursor', 'DOWN', 1142, 848, 6, 7),
+  at('cursor', 'RIGHT', 1231, 801, 7, 7),
+  ...functionKeys.map((name, i) => at('function', name, 697 + 89 * i, 970, i + 1, 9)),
+]
+export const smallLegend: Record<string, string> = { '\\': '\\¥' }
+
+// Operator panel, also read from the photos. x and y are the centers of the
+// keys in percent of the square plate.
+export type OperatorKey = { name: string; label: string; x: number; y: number }
+const xs = {
+  a: [7.5, 14.8, 22.1],
+  b: [32, 39.4, 46.6],
+  c: [56.7, 64, 71.2],
+  d: [81.5, 88.7],
+  axis: [38.3, 45.4, 52.5, 59.6],
+}
+const row = (y: number, columns: number[], names: string[]): OperatorKey[] =>
+  names.flatMap((name, i) => {
+    const label = name.replace(/^(SP|RAPID|MAG) (?=.)/, '').replace(' KEY', '')
+    return name ? [{ name, label: name === 'ORT' ? 'ORT.' : label, x: columns[i], y }] : []
+  })
+export const switchKeys = [
+  ...row(24, xs.b, ['MEMORY', 'MDI', 'JOG/H']),
+  ...row(32.1, xs.b, ['EDIT', 'DNC', 'REF']),
+  ...row(39.8, xs.a, ['S BLOCK', 'OPT STOP', 'BL SKIP']),
+  ...row(47.4, xs.a, ['DOOR', 'FLOOD', 'GUN']),
+  ...row(39.8, xs.b, ['SP STOP', 'SP START', 'SELECT']),
+  ...row(47.4, xs.b, ['', 'ORT', '']),
+  ...row(24, xs.c, ['DRY RUN', 'MC LOCK', 'Z LOCK']),
+  ...row(32.1, xs.c, ['PRG RST', 'H-INT', 'AIR']),
+  ...row(39.8, xs.c, ['THROUGH', 'JET', 'BED']),
+  ...row(47.4, xs.c, ['CHIP', 'AP OFF', 'LIGHT']),
+  ...row(32.1, xs.d, ['MAG -', 'MAG +']),
+  ...row(39.8, xs.d, ['ECO', 'SMART']),
+  ...row(47.4, xs.d, ['F1 KEY', 'T-MNT']),
+]
+export const axisKeys = [
+  ...row(61.8, xs.axis, ['-4', '+4', '-5', '+5']),
+  ...row(68.8, xs.axis, ['', '-Y', '', '+Z']),
+  ...row(75.8, xs.axis, ['+X', 'RAPID', '-X', '']),
+  ...row(82.6, xs.axis, ['', '+Y', '', '-Z']),
+  ...row(89.7, xs.axis, ['RAPID 1%', 'RAPID 25%', 'RAPID 50%', 'RAPID 100%']),
+]
+export const operatorKeys = [...switchKeys, ...axisKeys]
+export const modeKeys: Record<string, Mode> = {
+  MEMORY: 'MEM',
+  MDI: 'MDI',
+  EDIT: 'EDIT',
+  REF: 'ZERO',
+}
+// Keys of the real panel whose function is not simulated.
+export const inertKeys: Record<string, string> = {
+  CTRL: 'CTRL',
+  ALT: 'ALT',
+  MENU: 'The menu key',
+  CUSTOM: 'CUSTOM',
+  CALC: 'CALC',
+  DNC: 'DNC operation',
+  GUN: 'The coolant gun',
+  SELECT: 'SELECT',
+  'PRG RST': 'Program restart',
+  'H-INT': 'Handle interrupt',
+  AIR: 'Air blow',
+  THROUGH: 'Coolant through the spindle',
+  JET: 'Jet coolant',
+  BED: 'Bed flushing',
+  'AP OFF': 'Automatic power off',
+  ECO: 'ECO',
+  SMART: 'SMART',
+  'F1 KEY': 'F1',
+  'T-MNT': 'Tool monitoring',
+  STANDBY: 'Standby and buzzer off',
 }
 export const multipliers = ['×1', '×10', '×100']
 export const modeNames: Record<Mode, string> = {
@@ -144,6 +196,7 @@ const descriptions: Record<string, string> = {
   'CYCLE START': 'Start or resume (Ctrl + Enter)',
   'FEED HOLD': 'Stop the feed (Space)',
   RESET: 'Cancel the program or clear an alarm (Esc)',
+  'PANEL RESET': 'Cancel the program or clear an alarm',
   POS: 'Position screen',
   PROG: 'Program screen',
   'OFS/SET': 'Tool offsets, settings and work zeros',
@@ -151,6 +204,7 @@ const descriptions: Record<string, string> = {
   MESSAGE: 'Alarms, messages and history',
   GRAPH: 'Toolpath graphics',
   SHIFT: 'Enter the small character of the next key',
+  'ABC/abc': 'Lower case letters in comments on / off',
   CAN: 'Delete the last typed character',
   INPUT: 'Store the typed value',
   ALTER: 'Replace the word at the cursor',
@@ -160,36 +214,34 @@ const descriptions: Record<string, string> = {
   HELP: 'Operator guide (?)',
   ESC: 'Clear the typed text or leave the operation soft keys',
   TAB: 'Move the cursor to the next item',
-  CTRL: 'No function in the simulator',
-  ALT: 'No function in the simulator',
-  MENU: 'No function in the simulator',
-  CUSTOM: 'No function in the simulator',
-  WINDOW: 'Change the active half of the screen',
-  EDIT: 'Edit programs in memory',
-  MEM: 'Run a program from memory',
+  MEMORY: 'Run a program from memory',
   MDI: 'Manual data input',
-  HANDLE: 'Move the selected axis with the handwheel',
-  JOG: 'Move an axis while its key is held',
-  RAPID: 'Move an axis at the rapid rate while its key is held',
-  'ZERO RTN': 'Return an axis to the reference position with its + key',
-  SBK: 'Single block: stop after each block',
-  BDT: 'Block delete: skip blocks that start with /',
+  EDIT: 'Edit programs in memory',
+  'JOG/H': 'Jog. Press again to change between jog and handle',
+  REF: 'Return an axis to the reference position with its + key',
+  'S BLOCK': 'Single block: stop after each block',
   'OPT STOP': 'Stop at M01',
-  'DRY RUN': 'Replace the programmed feed with the jog feed',
-  'M/C LOCK': 'Machine lock: run the display without moving the axes',
-  'Z LOCK': 'Lock the Z axis only',
-  'SP CW': 'Spindle clockwise in a manual mode',
+  'BL SKIP': 'Block skip: skip blocks that start with /',
+  DOOR: 'Open or close the door',
+  FLOOD: 'Flood coolant on / off',
   'SP STOP': 'Stop the spindle',
-  'SP CCW': 'Spindle counterclockwise in a manual mode',
-  COOLANT: 'Coolant on / off',
-  'WORK LIGHT': 'Interior light on / off',
-  'CHIP CONV': 'Chip conveyor on / off',
+  'SP START': 'Start the spindle in a manual mode',
+  ORT: 'Stop the spindle at its orientation angle',
+  'DRY RUN': 'Replace the programmed feed with the jog feed',
+  'MC LOCK': 'Machine lock: run the display without moving the axes',
+  'Z LOCK': 'Lock the Z axis only',
+  CHIP: 'Chip conveyor on / off',
+  LIGHT: 'Interior light on / off',
+  'MAG -': 'Change to the previous tool in a manual mode',
+  'MAG +': 'Change to the next tool in a manual mode',
+  RAPID: 'Rapid traverse on / off for the axis keys',
   'PROTECT KEY': 'Key switch: protect the programs and parameters',
 }
 export function explainKey(key: string) {
   if (descriptions[key]) return descriptions[key]
+  if (inertKeys[key]) return inertKeys[key] + ' is not simulated'
   if (/^[+-][XYZ]$/.test(key)) return 'Move ' + key[1] + ' in the ' + key[0] + ' direction'
-  if (key.startsWith('RAPID '))
-    return 'Rapid override ' + (key === 'RAPID F1' ? 'F0 (1 %)' : key.slice(6) + ' %')
+  if (/^[+-][45]$/.test(key)) return 'Axis ' + key[1] + ' is not fitted'
+  if (key.startsWith('RAPID ')) return 'Rapid override ' + key.slice(6)
   return key
 }

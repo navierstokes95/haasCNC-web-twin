@@ -21,7 +21,7 @@ export function Header({ s, onMachine }: { s: Operator; onMachine: (id: MachineI
       s.inform('Full screen is not available in this browser')
     }
   }
-  const busy = s.active || !!s.jogDir || s.jogLock
+  const busy = s.active || !!s.jogDir
   return (
     <header className="app-header">
       <div className="identity">

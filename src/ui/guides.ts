@@ -40,7 +40,7 @@ export const haasGuide: Guide = [
       ],
       [
         'Step size',
-        'The four keys to the right of HANDLE JOG are 0.001, 0.01, 0.1 and 1 mm. Release JOG LOCK by pressing it again or with FEED HOLD.',
+        'The four keys to the right of HANDLE JOG are 0.001, 0.01, 0.1 and 1 mm. RAPID in the middle of the axis keys switches held keys to rapid speed. X/Z switches the handle between X and Z.',
       ],
       [
         'Positions and offsets',
@@ -52,7 +52,7 @@ export const haasGuide: Guide = [
       ],
       [
         'Measure',
-        'Store the current position with PART ZERO SET on a work offset cell or TOOL OFFSET MEASURE on a tool offset. The real tool sizes are fixed.',
+        'Store the current position with X DIAMETER MEASURE on a work offset cell of any axis or Z FACE MEASURE on a tool offset. The real tool sizes are fixed.',
       ],
     ],
   ],
@@ -101,7 +101,7 @@ export const fanucGuide: Guide = [
     [
       [
         'Start',
-        'Press the play button at the bottom left, or MEM and the green CYCLE START on the panel. The machine starts powered on and at the reference point.',
+        'Press the play button at the bottom left, or MEMORY and the green start button on the panel. The machine starts powered on and at the reference point.',
       ],
       [
         'Pause',
@@ -113,10 +113,7 @@ export const fanucGuide: Guide = [
         'Setup',
         'Open Setup in the 3D view, choose the size and material, then press Open vise and Replace and clamp. Work zeros and tool offsets do not change.',
       ],
-      [
-        'Reference return',
-        'Not needed after power on. To send an axis home, press ZERO RTN, then +Z, +X or +Y.',
-      ],
+      ['Reference return', 'Not needed after power on. To send an axis home, press REF, then +Z, +X or +Y.'],
       [
         'Start again',
         'RESET keeps the axis positions and the cut part. To start from scratch, choose Restore machine and workpiece in Settings.',
@@ -168,7 +165,7 @@ export const fanucGuide: Guide = [
       ],
       [
         'Check',
-        'GRAPH draws the path. START in (OPRT) runs it without moving the axes. SBK stops after each block. DRY RUN, M/C LOCK and Z LOCK also work.',
+        'GRAPH draws the path. START in (OPRT) runs it without moving the axes. S BLOCK stops after each block. DRY RUN, MC LOCK and Z LOCK also work.',
       ],
     ],
   ],
@@ -177,15 +174,21 @@ export const fanucGuide: Guide = [
     [
       [
         'Handle',
-        'Press HANDLE, choose the axis and ×1, ×10 or ×100, then drag or scroll the handwheel. One division is 0.001, 0.01 or 0.1 mm.',
+        'Press JOG/H until the status line shows HND, choose the axis and ×1, ×10 or ×100, then drag or scroll the handwheel. One division is 0.001, 0.01 or 0.1 mm.',
       ],
       [
         'JOG and RAPID',
-        'Hold an axis key. In JOG the left dial sets the feed from 0 to 2000 mm/min. In RAPID the four rapid keys set the speed.',
+        'Hold an axis key. The right dial sets the feed from 0 to 2000 mm/min. The RAPID key switches to rapid traverse, and 1, 25, 50 and 100 % set its speed.',
       ],
-      ['Overrides', 'Click the left or right half of a dial, or scroll over it, for 10 % steps.'],
-      ['Program protect', 'Turn the key switch to PROTECT to block editing.'],
-      ['Tool change', 'In MDI, run T5 M06. The 21-pocket turret always returns a tool to its own pocket.'],
+      [
+        'Overrides',
+        'The left dial is for the spindle and the right one for the feed. Click the left or right half, or scroll, for 10 % steps.',
+      ],
+      ['Program protect', 'Turn the key switch to the left to block editing.'],
+      [
+        'Tool change',
+        'In MDI, run T5 M06, or press the magazine keys − and + in a manual mode. The 21-pocket turret always returns a tool to its own pocket.',
+      ],
     ],
   ],
   [

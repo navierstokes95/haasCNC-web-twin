@@ -439,27 +439,28 @@
   border-radius: 7px;
 }
 .large-keypad .key-group {
-  position: static;
   width: 100%;
   gap: 1.5cqw;
-  height: auto;
+}
+.large-keypad .resets .key:first-child {
+  grid-column: span 2;
 }
 .large-keypad .key-group .key {
-  height: 8.1cqw;
-  border-radius: 1.48cqw;
-  font-size: 2.63cqw;
+  position: relative;
+  height: 9cqw;
+  border-radius: 1.5cqw;
+  font-size: 2.6cqw;
+}
+.large-keypad .key-group .key:before {
+  inset: 0.5cqw 0.5cqw 0.6cqw;
+  border-radius: 1.1cqw;
+}
+.large-keypad .key-group .key.selected:not(.modekey) {
   box-shadow:
-    0 0.3cqw 0.3cqw 0.18cqw #303741,
-    0 0.21cqw 0.38cqw #151a20b8,
-    inset 0 0.5cqw 0.54cqw #fffc,
-    inset 0 -0.3cqw 0.48cqw #0004;
+    0 0 0 0.35cqw #1668c7,
+    0 0 1.5cqw #2b86ee;
 }
-.large-keypad .key.selected {
-  background: #204982;
-  color: white;
-}
-.large-keypad .key span,
-.large-keypad .key[data-name] span {
+.large-keypad .key[data-name] > span {
   font: inherit;
 }
 .large-keypad .key[data-name] .shift-symbol {
@@ -468,41 +469,20 @@
 .large-keypad .key-label {
   font-size: 2.7cqw;
 }
-.large-keypad .key.large,
+.large-keypad .key-group .key.large,
 .large-keypad .numbers .key,
 .large-keypad .letters .key,
-.large-keypad .cursor .key,
-.large-keypad .key.arrow,
-.large-keypad .key.axis {
-  font-size: 4.04cqw;
+.large-keypad .jogs .key {
+  font-size: 3.6cqw;
 }
+.large-keypad .jogs .key[data-name='RAPID'],
 .large-keypad .numbers .key:nth-last-child(-n + 3),
-.large-keypad .key.shift {
-  font-size: 3.2cqw;
+.large-keypad .key-group .key.shift {
+  font-size: 3cqw;
 }
-.large-keypad .functions,
-.large-keypad .overrides {
-  gap: 1.17cqw;
-}
-.large-keypad .functions .key,
-.large-keypad .overrides .key {
-  height: 6.76cqw;
-  font-size: 2.47cqw;
-}
-.large-keypad .functions .key[data-name] {
-  line-height: 0.93;
-}
-.large-keypad .jogs .key,
-.large-keypad .cursor .key,
-.large-keypad .numbers .key,
-.large-keypad .display-keys .key {
-  height: 9.2cqw;
-}
-.large-keypad .jogs .axis-mark {
-  display: none;
-}
-.large-keypad .jogs .key span:last-child {
-  transform: none;
+.large-keypad .functions .key:not(.large) {
+  font-size: 2.35cqw;
+  line-height: 1;
 }
 .touch-jog span {
   text-align: center;

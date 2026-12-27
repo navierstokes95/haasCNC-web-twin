@@ -55,7 +55,7 @@ export function setupInput(s: Operator) {
       e.preventDefault()
       if (!e.repeat) s.press('CYCLE START')
     } else if (!e.altKey && !e.ctrlKey && !e.metaKey) {
-      if (e.key === ' ' && (s.running || s.jogDir || s.jogLock)) {
+      if (e.key === ' ' && (s.running || s.jogDir)) {
         e.preventDefault()
         s.hold()
         return
@@ -95,7 +95,6 @@ export function setupInput(s: Operator) {
   }
   function cancelJog() {
     axisKey = ''
-    s.jogLock = false
     s.releaseAxis()
   }
   function visibility() {

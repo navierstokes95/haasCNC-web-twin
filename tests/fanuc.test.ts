@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { mdiKeys, operatorBlocks } from '../src/fanuc/keys'
+import { inertKeys, mdiKeys, operatorKeys } from '../src/fanuc/keys'
 import { FanucPanel } from '../src/fanuc/panel'
 import { planFanuc, type FanucStart } from '../src/fanuc/planner'
 import { ICUT4000, point, type Point } from '../src/cnc/machine'
@@ -375,34 +375,70 @@ test('pause and emergency stop during a tool change', () => {
 })
 test('manual modes', () => {
   const s = panel()
-  s.press('JOG')
+  s.press('JOG/H')
   s.feedOverride = 100
   assert.ok(s.selectAxis('x', 1))
   for (let i = 0; i < 20; i++) s.tick(0.05)
   s.releaseAxis()
   near(s.machine.x, G54.x + 1000 / 60, 1e-3)
   s.press('RAPID')
-  s.press('RAPID 25')
+  assert.ok(s.keyActive('RAPID') && s.keyActive('JOG/H'))
+  s.press('RAPID 25%')
   assert.equal(s.jogFeed, 14000)
-  s.press('HANDLE')
+  // A second press changes from jog to handle.
+  s.press('JOG/H')
+  assert.equal(s.mode, 'HND')
   s.press('AXIS Y')
   s.press('×100')
   s.rotate(-5)
   near(s.machine.y, G54.y - 0.5)
-  s.press('ZERO RTN')
+  assert.equal(s.atReference('z'), false)
+  s.press('REF')
   s.press('+Z')
   run(s)
   assert.equal(s.machine.z, 0)
-  assert.ok(s.keyActive('+Z'))
-  s.press('JOG')
+  assert.ok(s.atReference('z'))
+  s.press('JOG/H')
   s.press('+Z')
   assert.match(s.alarm, /^OT0500 \(Z\)/)
   s.press('RESET')
   assert.equal(s.alarm, '')
 })
+test('spindle, door and magazine keys', () => {
+  const s = panel()
+  s.press('MAG +')
+  assert.match(s.notice, /JOG\/H/)
+  s.press('JOG/H')
+  s.press('SP START')
+  assert.equal(s.modal.spindle, 1)
+  s.press('ORT')
+  assert.equal(s.modal.spindle, 0)
+  assert.match(s.notice, /oriented/)
+  for (const [key, tool] of [
+    ['MAG +', 2],
+    ['MAG -', 1],
+    ['MAG -', 21],
+    ['MAG +', 1],
+  ] as const) {
+    s.press(key)
+    for (let i = 0; i < 40; i++) s.tick(0.05)
+    assert.equal(s.modal.tool, tool)
+  }
+  s.press('DOOR')
+  assert.ok(s.doorOpen && s.keyActive('DOOR'))
+  s.press('PROTECT KEY')
+  assert.ok(s.protect)
+})
+test('lower case only reaches comments', () => {
+  const s = panel()
+  s.press('EDIT')
+  s.press('ABC/abc')
+  for (const key of ['G', '0', '(', 'A', 'B', ')', 'X']) s.press(key)
+  assert.equal(s.input, 'G0(ab)X')
+})
 test('machine lock, Z lock and dry run', () => {
   const s = panel('O1\nG90 G54 G00 X50. Y20.\nG01 X100. F100\nM30')
-  s.press('M/C LOCK')
+  s.press('MC LOCK')
   s.press('DRY RUN')
   s.press('CYCLE START')
   run(s, () => s.segment?.kind === 'feed', 0.01)
@@ -410,7 +446,7 @@ test('machine lock, Z lock and dry run', () => {
   run(s)
   same(s.machine, [G54.x, G54.y, -186])
   near(s.work.x, 100)
-  s.press('M/C LOCK')
+  s.press('MC LOCK')
   near(s.work.x, 0)
   s.press('Z LOCK')
   mdi(s, 'G90 G54 G00 X5. Z250.')
@@ -598,10 +634,6 @@ test('soft keys of the two screen halves', () => {
   s.softKey(2)
   assert.equal(s.tabs.pos, 'all')
   assert.equal(s.screen, 'ofs')
-  s.press('WINDOW')
-  assert.equal(s.screen, 'pos')
-  s.press('WINDOW')
-  assert.equal(s.screen, 'ofs')
   s.press('X')
   s.press('ESC')
   assert.equal(s.input, '')
@@ -615,12 +647,13 @@ test('every MDI and operator key can be pressed', () => {
     const found = c === ';' ? 'EOB' : c
     assert.ok(names.includes(found), 'No key for ' + c)
   }
-  for (const name of [...names, ...Object.values(operatorBlocks).flat()]) {
-    if (!name || name.startsWith('?')) continue
+  const operator = operatorKeys.map((k) => k.name)
+  assert.equal(new Set(operator).size, 49)
+  for (const name of [...names, ...operator, 'STANDBY', 'PANEL RESET']) {
     const s = panel()
     s.press(name)
-    const none = ['CTRL', 'ALT', 'MENU', 'CUSTOM'].includes(name)
-    assert.equal(/no function/.test(s.notice), none, name)
+    const none = name in inertKeys || /^[+-][45]$/.test(name)
+    assert.equal(/not simulated|not fitted/.test(s.notice), none, name)
   }
 })
 test('graphics leave the machine alone', () => {

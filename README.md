@@ -8,12 +8,12 @@ This independent, unofficial simulator models two three-axis vertical machining 
 
 | Machine | Control |
 | --- | --- |
-| Haas VF-2 | Haas-style pendant |
+| Haas VF-2 | Haas-style pendant with the keypad of a photographed Haas lathe |
 | Hyundai WIA i-CUT 4000 | FANUC Series 31i-B Plus style display, MDI keys and operator panel |
 
 Choose the machine from its name at the top left, or open the simulator with `?machine=icut4000`. Each machine keeps its own programs. You cannot switch while a program is running or held.
 
-> The display, MDI keys and operator panel follow photos of a real i-CUT 4000 with a Series 31i-MODEL B Plus. Some key legends could not be read in them. See [what is based on what](docs/fanuc-31i.md#what-is-based-on-what).
+> The display, MDI keys and operator panel follow photos of a real i-CUT 4000 with a Series 31i-MODEL B Plus, key by key. Some of the keys are not simulated. See [what is based on what](docs/fanuc-31i.md#what-is-based-on-what).
 
 A virtual CNC controller connects the control panel, jog handle, and NC programs to a Three.js model of the machine and workpiece. Follow the active block and coordinates on the LCD as the table moves, the spindle turns, and each tool cuts the workpiece.
 

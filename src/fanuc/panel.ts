@@ -20,7 +20,7 @@ import type { NCProgram } from '../cnc/programs'
 import type { Mode } from '../cnc/types'
 import { Operator } from '../panel/operator'
 import { alarmText, ALARMS } from './alarms'
-import { modeKeys, multipliers, rapidKeys } from './keys'
+import { inertKeys, modeKeys, multipliers } from './keys'
 import { EXTRA_WCS, planFanuc, programNumber, TOOL_OFFSETS } from './planner'
 import {
   alterWord,
@@ -70,10 +70,10 @@ const withoutTape = (text: string) => text.replace(/^[ \t]*%.*(\n|$)/gm, '').tri
 export class FanucPanel extends Operator {
   screen: ScreenName = 'pos'
   tabs: Tabs = { pos: 'abs', prog: 'program', ofs: 'offset', sys: 'param', msg: 'alarm', graph: 'graph' }
-  // The screen that WINDOW returns to from the position half.
-  private other: ScreenName = 'prog'
   operation = false
   shift = false
+  // Lower case letters, which are only entered inside a comment.
+  lower = false
   word = 0
   row = 0
   column = 0
@@ -242,7 +242,7 @@ export class FanucPanel extends Operator {
     return true
   }
   protected resetPanel() {
-    this.shift = this.dryRun = this.machineLock = this.zLock = this.protect = false
+    this.shift = this.lower = this.dryRun = this.machineLock = this.zLock = this.protect = false
     this.feedOverride = this.spindleOverride = this.rapidOverride = 100
     this.row = this.column = this.word = this.cutSeconds = 0
     this.screen = 'pos'
@@ -306,7 +306,6 @@ export class FanucPanel extends Operator {
     if (this.locked) return
     if (this.status === 'complete') this.reset()
     this.jogDir = 0
-    this.jogLock = false
     const folder = mode === 'LIST'
     const previous = this.mode
     this.mode = folder ? 'EDIT' : mode
@@ -606,7 +605,6 @@ export class FanucPanel extends Operator {
       this.chapter(screen, list[(at + 1) % list.length][1])
       return
     }
-    if (this.screen !== 'pos') this.other = this.screen
     this.screen = screen
     this.enterChapter()
   }
@@ -802,7 +800,8 @@ export class FanucPanel extends Operator {
     if (!this.powered) return
     const list = this.screen === 'prog' && this.tabs.prog !== 'program'
     if (list) this.tabs.prog = 'program'
-    this.input = (this.input + text).toUpperCase().slice(0, 128)
+    const comment = this.lower && /\([^)]*$/.test(this.input)
+    this.input = (this.input + (comment ? text.toLowerCase() : text.toUpperCase())).slice(0, 128)
     this.shift = false
     this.changed()
   }
@@ -855,7 +854,7 @@ export class FanucPanel extends Operator {
   }
   override selectAxis(axis: Axis, direction: number) {
     this.notice = ''
-    if (this.active || !this.manual) return this.inform('Select JOG, RAPID, HANDLE or ZERO RTN')
+    if (this.active || !this.manual) return this.inform('Select JOG/H or REF')
     this.axis = axis
     if (this.mode === 'HND') {
       this.changed()
@@ -907,7 +906,6 @@ export class FanucPanel extends Operator {
     if (key === 'F2') return this.locked || this.open('editor')
     if (key === 'F3') return this.toggleSetting(1)
     if (key === 'F4') return this.open('screen')
-    if (key === 'WINDOW') return this.show(this.screen === 'pos' ? this.other : 'pos')
     if (key === 'ESC') {
       if (this.input) this.input = ''
       else this.operation = false
@@ -915,7 +913,8 @@ export class FanucPanel extends Operator {
       return this.changed()
     }
     if (key === 'TAB') return this.moveCursor('RIGHT')
-    if (key === 'SHIFT') this.shift = !this.shift
+    if (key === 'ABC/abc') this.lower = !this.lower
+    else if (key === 'SHIFT') this.shift = !this.shift
     else if (key === 'CAN' || key === 'CANCEL') {
       this.input = this.input.slice(0, -1)
       this.shift = false
@@ -925,7 +924,7 @@ export class FanucPanel extends Operator {
     else if (key === 'SP' || key === 'SPACE') return this.type(' ')
     else if (key.length === 1) return this.type(key)
     else if (this.emergency) return this.inform('Release the emergency stop')
-    else if (key === 'RESET') {
+    else if (key === 'RESET' || key === 'PANEL RESET') {
       this.input = ''
       this.shift = false
       this.reset()
@@ -938,24 +937,37 @@ export class FanucPanel extends Operator {
       return program && this.input ? this.edit('INSERT') : this.confirm()
     } else if (key === 'INSERT' || key === 'ALTER' || key === 'DELETE') return this.edit(key)
     else if (modeKeys[key]) return this.setMode(modeKeys[key])
-    else if (key === 'SBK') this.singleBlock = !this.singleBlock
+    else if (key === 'JOG/H')
+      return this.setMode(this.mode === 'JOG' || this.mode === 'RAPID' ? 'HND' : 'JOG')
+    else if (key === 'RAPID') {
+      if (!this.jogging) return this.inform('Select JOG/H first')
+      return this.setMode(this.mode === 'RAPID' ? 'JOG' : 'RAPID')
+    } else if (key === 'S BLOCK') this.singleBlock = !this.singleBlock
     else if (key === 'OPT STOP') this.optionalStop = !this.optionalStop
-    else if (key === 'BDT') {
+    else if (key === 'BL SKIP') {
       if (this.active) return this.inform('Set block delete before starting the program')
       this.blockDelete = !this.blockDelete
     } else if (key === 'DRY RUN') this.dryRun = !this.dryRun
-    else if (key === 'M/C LOCK') this.lock('machineLock')
+    else if (key === 'MC LOCK') this.lock('machineLock')
     else if (key === 'Z LOCK') this.lock('zLock')
     else if (key === 'PROTECT KEY') this.protect = !this.protect
-    else if (key === 'WORK LIGHT') this.light = !this.light
-    else if (key === 'COOLANT') return this.toggleCoolant()
-    else if (key === 'CHIP CONV') {
+    else if (key === 'LIGHT') this.light = !this.light
+    else if (key === 'DOOR') return this.toggleDoor()
+    else if (key === 'FLOOD') return this.toggleCoolant()
+    else if (key === 'CHIP') {
       if (!this.auger && (!this.ok || this.doorOpen)) return this.inform('Check the door and machine state')
       this.auger = this.auger ? 0 : 1
-    } else if (key === 'SP CW' || key === 'SP CCW' || key === 'SP STOP') {
-      if (!this.manual) return this.inform('Select a manual mode')
-      return this.manualSpindle(key === 'SP STOP' ? 0 : key === 'SP CW' ? 1 : -1)
-    } else if (rapidKeys.includes(key)) this.rapidOverride = key === 'RAPID F1' ? 1 : parseInt(key.slice(6))
+    } else if (key === 'SP START' || key === 'SP STOP' || key === 'ORT') {
+      if (!this.manual) return this.inform('Select JOG/H or REF')
+      const done = this.manualSpindle(key === 'SP START' ? 1 : 0)
+      if (done && key === 'ORT') this.inform('Spindle oriented')
+      return done
+    } else if (key === 'MAG -' || key === 'MAG +') {
+      if (!this.manual) return this.inform('Select JOG/H or REF')
+      const { pockets } = this.spec
+      const tool = this.modal.tool || pockets
+      return this.changeTool(((tool + (key === 'MAG +' ? 0 : -2) + pockets) % pockets) + 1)
+    } else if (/^RAPID \d+%$/.test(key)) this.rapidOverride = parseInt(key.slice(6))
     else if (multipliers.includes(key)) this.step = multipliers.indexOf(key)
     else if (/^AXIS [XYZ]$/.test(key)) this.axis = key[5].toLowerCase() as Axis
     else if (/^[+-][XYZ]$/.test(key)) {
@@ -965,51 +977,59 @@ export class FanucPanel extends Operator {
       if (!this.selectAxis(axis, direction) || !this.jogDir) return
       this.jog(direction * (this.mode === 'RAPID' ? 1 : 0.1))
       this.releaseAxis()
-    } else return this.inform('This key has no function here')
+    } else if (/^[+-][45]$/.test(key)) return this.inform('Axis ' + key[1] + ' is not fitted')
+    else return this.inform((inertKeys[key] ?? 'This key') + ' is not simulated')
     this.changed()
   }
   keyActive(key: string) {
     if (!this.powered) return false
     if (screens[key]) return screens[key] === this.screen
     if (key === 'SHIFT') return this.shift
+    if (key === 'ABC/abc') return this.lower
     if (key === 'PROTECT KEY') return this.protect
+    if (key === 'POWER ON') return true
     if (this.emergency) return false
     if (modeKeys[key]) return modeKeys[key] === this.mode
-    if (rapidKeys.includes(key))
-      return this.rapidOverride === (key === 'RAPID F1' ? 1 : parseInt(key.slice(6)))
+    if (/^RAPID \d+%$/.test(key)) return this.rapidOverride === parseInt(key.slice(6))
     if (multipliers.includes(key)) return this.step === multipliers.indexOf(key)
     if (/^AXIS [XYZ]$/.test(key)) return this.axis === key[5].toLowerCase()
     switch (key) {
-      case 'SBK':
+      case 'JOG/H':
+        return this.jogging
+      case 'RAPID':
+        return this.mode === 'RAPID'
+      case 'S BLOCK':
         return this.singleBlock
-      case 'BDT':
+      case 'BL SKIP':
         return this.blockDelete
       case 'OPT STOP':
         return this.optionalStop
       case 'DRY RUN':
         return this.dryRun
-      case 'M/C LOCK':
+      case 'MC LOCK':
         return this.machineLock
       case 'Z LOCK':
         return this.zLock
-      case 'COOLANT':
+      case 'DOOR':
+        return this.doorOpen
+      case 'FLOOD':
         return this.modal.coolant
-      case 'WORK LIGHT':
+      case 'LIGHT':
         return this.light
-      case 'CHIP CONV':
+      case 'CHIP':
         return this.auger !== 0
-      case 'SP CW':
-        return this.modal.spindle === 1
-      case 'SP CCW':
-        return this.modal.spindle === -1
+      case 'SP START':
+        return this.modal.spindle !== 0
       case 'CYCLE START':
         return this.running
       case 'FEED HOLD':
         return this.status === 'hold'
     }
-    // Reference lamps.
-    if (/^[+][XYZ]$/.test(key)) return this.machine[key[1].toLowerCase() as Axis] > -0.001
     return false
+  }
+  // Reference lamps above the axis keys.
+  atReference(axis: Axis) {
+    return this.powered && !this.emergency && this.homed && this.machine[axis] > -0.001
   }
   get stateWords() {
     const seg = this.running ? this.segment : undefined

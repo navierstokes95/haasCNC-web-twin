@@ -346,7 +346,7 @@ async function toolChange() {
   await click('Inside')
   await page.locator('.speed select').selectOption('0.5')
   const hold = await labeled(page, 'FEED HOLD').first().elementHandle()
-  await click('ATC FWD')
+  await click('TURRET FWD')
   // Stop in the same animation frame that reaches the handoff, even on software WebGL.
   await page.waitForFunction((button) => {
     if (document.querySelector('progress').value < 0.35) return false
@@ -520,7 +520,8 @@ async function fanucDesktop() {
   await click('CYCLE START')
   await waitStatus(page, 'Ready')
   assert.equal((await xyz())[0], '12.000')
-  await click('HANDLE')
+  await click('JOG/H')
+  await click('JOG/H')
   await click('×100')
   await page.getByRole('slider', { name: 'Jog handle' }).hover()
   await page.mouse.wheel(0, -100)
@@ -568,7 +569,7 @@ async function fanucDesktop() {
   await click('INSERT')
   await page.keyboard.type('M30;')
   await click('INSERT')
-  await click('MEM')
+  await click('MEMORY')
   await click('CYCLE START')
   await waitStatus(page, 'Complete')
   await has('O0077')
@@ -581,7 +582,7 @@ async function fanucDesktop() {
   await click('CYCLE START')
   await waitStatus(page, 'Complete')
   await click('Overview')
-  await click('ZERO RTN')
+  await click('REF')
   for (const axis of ['+Z', '+X', '+Y']) await click(axis)
   if (offline) {
     await page.close()
@@ -654,7 +655,8 @@ async function fanucMobile() {
   await tap('Enlarge keys')
   const modal = page.getByRole('dialog')
   await tap('Operation')
-  await labeled(modal, 'HANDLE').tap()
+  await labeled(modal, 'JOG/H').tap()
+  await labeled(modal, 'JOG/H').tap()
   await tap('Axes')
   await labeled(modal, 'AXIS Z').tap()
   await labeled(modal, '×100').tap()
