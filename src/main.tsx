@@ -1,40 +1,31 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
-import { initialMachine, machineOf, operator, rememberMachine, type MachineId } from './machines'
-import { Header } from './ui/Header'
-import { Scene } from './ui/Scene'
-import { Dialogs } from './ui/Dialogs'
-import { setupInput } from './ui/input'
-import { setupAudio } from './ui/audio'
 import './responsive.css'
+import { AuthProvider } from './auth/AuthContext'
+import { AccessGate } from './auth/AccessGate'
 
-function App() {
-  const [s, setOperator] = useState(() => operator(initialMachine()))
-  useSyncExternalStore(s.subscribe, s.snapshot)
-  useEffect(() => setupInput(s), [s])
-  useEffect(() => setupAudio(s), [s])
-  const { name, Controls } = machineOf(s)
-  useEffect(() => {
-    document.title = name + ' Simulator (unofficial) | 3D CNC'
-  }, [name])
-  const choose = useCallback((id: MachineId) => {
-    rememberMachine(id)
-    setOperator(operator(id))
-  }, [])
+const SimulatorApp = lazy(() => import('./SimulatorApp'))
+
+function Root() {
   return (
-    <div className={'app' + (s.hidePanel ? ' no-panel' : '')}>
-      <Header s={s} onMachine={choose} />
-      <main>
-        <Scene key={s.spec.id} s={s} />
-        {!s.hidePanel && (
-          <aside className="console-area">
-            <Controls s={s} />
-          </aside>
-        )}
-      </main>
-      <Dialogs s={s} />
-    </div>
+    <AuthProvider>
+      <AccessGate>
+        <Suspense
+          fallback={
+            <div className="auth-shell">
+              <div className="auth-card auth-loading">
+                <div className="auth-spinner" />
+                <p>Loading CNC Simulator…</p>
+              </div>
+            </div>
+          }
+        >
+          <SimulatorApp />
+        </Suspense>
+      </AccessGate>
+    </AuthProvider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+
+createRoot(document.getElementById('root')!).render(<Root />)

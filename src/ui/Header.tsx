@@ -1,12 +1,28 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, CircleHelp, Gauge, Maximize, Minimize, Settings2, Volume2, VolumeX } from 'lucide-react'
+import {
+  ChevronDown,
+  CircleHelp,
+  Clock,
+  Gauge,
+  LogOut,
+  Maximize,
+  Minimize,
+  Settings2,
+  Shield,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
 import type { Operator } from '../panel/operator'
 import { machineOf, machines, type MachineId } from '../machines'
+import { useAuth } from '../auth/AuthContext'
+import { formatRemaining } from '../auth/types'
+import { isStandaloneMode } from '../firebase'
 
 // The standalone build embeds this same icon as a data URL.
 const millIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href
 
 export function Header({ s, onMachine }: { s: Operator; onMachine: (id: MachineId) => void }) {
+  const { isAdmin, setAdminPanelOpen, remainingMs, email, signOutUser } = useAuth()
   const [full, setFull] = useState(false)
   useEffect(() => {
     const listener = () => setFull(!!document.fullscreenElement)
@@ -106,6 +122,34 @@ export function Header({ s, onMachine }: { s: Operator; onMachine: (id: MachineI
             onClick={fullscreen}
           >
             {full ? <Minimize /> : <Maximize />}
+          </button>
+        )}
+        {!isStandaloneMode && remainingMs !== null && (
+          <span className="header-access-timer" title="Remaining access time">
+            <Clock size={13} />
+            <span>{formatRemaining(remainingMs)}</span>
+          </span>
+        )}
+        {!isStandaloneMode && isAdmin && (
+          <button
+            type="button"
+            className="header-admin-btn"
+            title="Manage user access & time limits"
+            onClick={() => setAdminPanelOpen(true)}
+          >
+            <Shield size={13} />
+            <span>Admin</span>
+          </button>
+        )}
+        {!isStandaloneMode && email && (
+          <button
+            type="button"
+            className="icon-btn"
+            title={`Sign out (${email})`}
+            aria-label="Sign out"
+            onClick={() => void signOutUser()}
+          >
+            <LogOut size={16} />
           </button>
         )}
       </nav>
