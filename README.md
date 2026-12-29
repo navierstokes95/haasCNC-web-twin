@@ -8,9 +8,9 @@ This independent, unofficial simulator models two three-axis vertical machining 
 
 | Machine | Control |
 | --- | --- |
-| Haas VF-2 | Haas-style pendant with the keypad of a photographed Haas lathe |
+| Haas VF-2 | Haas-style mill pendant, with function and jog keys from a photo |
 | Hyundai WIA i-CUT 4000 | FANUC Series 31i-B Plus style display, MDI keys and operator panel |
-| Haas ST-10 | The same Haas-style pendant with lathe offsets, cycles and tailstock keys |
+| Haas ST-10 | Haas-style lathe pendant from photos, with lathe offsets, cycles and tailstock keys |
 
 Choose the machine from its name at the top left, or open the simulator with `?machine=icut4000` or `?machine=st10`. Each machine keeps its own programs. You cannot switch while a program is running or held.
 

@@ -4,6 +4,7 @@ import { LatheStock } from '../cnc/latheStock'
 import { latheCollision } from '../cnc/latheCollision'
 import type { NCProgram } from '../cnc/programs'
 import type { Plan } from '../cnc/planner'
+import type { Mode } from '../cnc/types'
 import { Pendant } from './pendant'
 
 export const latheGeometry = ['x', 'z', 'radius', 'tip'] as const
@@ -15,6 +16,8 @@ const programNumber = (text: string) =>
 export class LathePendant extends Pendant {
   // X DIAMETER MEASURE waits for the measured diameter.
   measuring = false
+  // The RAPID key between the axis keys.
+  rapidJog = false
 
   constructor(samples: NCProgram[]) {
     super(samples, ST10, 'st10-programs-v1')
@@ -47,6 +50,17 @@ export class LathePendant extends Pendant {
     return this.physical.x > 90 || this.physical.z > 60
   }
 
+  override get jogFeed() {
+    return this.rapidJog ? (this.spec.rapid * this.rapidOverride) / 100 : super.jogFeed
+  }
+  override setMode(mode: Mode) {
+    if (!this.locked) this.rapidJog = false
+    super.setMode(mode)
+  }
+  protected override resetPanel() {
+    super.resetPanel()
+    this.rapidJog = false
+  }
   override selectAxis(axis: Axis, direction: number) {
     if (axis === 'y') return this.inform('The ST-10 has only the X and Z axes')
     return super.selectAxis(axis, direction)
@@ -212,6 +226,25 @@ export class LathePendant extends Pendant {
       }
       return
     }
+    if (this.powered && !this.emergency) {
+      if (key.endsWith(' MEASURE')) {
+        this.notice = ''
+        this.measure(key.startsWith('X'))
+        return
+      }
+      if (key === 'RAPID' || key === 'X/Z') {
+        this.notice = ''
+        if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
+        if (key === 'RAPID') this.rapidJog = !this.rapidJog
+        else {
+          this.cancelJog()
+          this.axis = this.axis === 'x' ? 'z' : 'x'
+          this.handle = 'axis'
+        }
+        this.changed()
+        return
+      }
+    }
     if (key === 'TOOL RELEASE')
       return this.inform('Clamp and unclamp the chuck in Setup, with the foot pedal or M10/M11')
     if (this.viseOpen && key.startsWith('CHIP')) return this.inform('Close the chuck in Setup')
@@ -220,6 +253,7 @@ export class LathePendant extends Pendant {
 
   override keyActive(key: string) {
     if (!this.powered || this.emergency) return false
+    if (key === 'RAPID') return this.rapidJog
     if (key === 'TS RAPID') return this.tsRapid
     if (key === 'TS LEFT') return this.tsDir > 0 || this.quillTarget !== null || this.tailHeld
     if (key === 'TS RIGHT') return this.tsDir < 0

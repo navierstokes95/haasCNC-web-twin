@@ -152,7 +152,7 @@ test('Vise interlock covers physical modes, reboots and the pendant. Closing nev
   assert.equal(s.manualSpindle(1), false)
   s.toggleCoolant()
   s.press('HANDLE JOG')
-  for (const key of ['CHIP FWD', 'RAPID', '+X', 'TOOL RELEASE']) s.press(key)
+  for (const key of ['CHIP FWD', 'JOG LOCK', '+X', 'TOOL RELEASE']) s.press(key)
   s.rotate(10)
   s.tick(4)
   assert.equal(s.modal.coolant, false)

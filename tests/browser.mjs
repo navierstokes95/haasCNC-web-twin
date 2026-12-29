@@ -311,6 +311,19 @@ async function desktop() {
   await click('CYCLE START')
   await waitStatus(page, 'Complete')
   assert.equal((await xyz())[2], '50.000')
+  // JOG LOCK keeps the axis moving after a short click.
+  await click('HANDLE JOG')
+  await click('.01 10.')
+  await click('JOG LOCK')
+  await click('+Y')
+  await page.waitForFunction(
+    (y) => Number(document.querySelectorAll('.dro div span')[1].textContent) > y + 0.5,
+    Number((await xyz())[1]),
+  )
+  await click('JOG LOCK')
+  const released = await xyz()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await xyz(), released)
   await click('Enlarge screen')
   await page.locator('.expanded-lcd').waitFor()
   await click('Close')
@@ -351,7 +364,7 @@ async function toolChange() {
   await click('Inside')
   await page.locator('.speed select').selectOption('0.5')
   const hold = await labeled(page, 'FEED HOLD').first().elementHandle()
-  await click('TURRET FWD')
+  await click('ATC FWD')
   // Stop in the same animation frame that reaches the handoff, even on software WebGL.
   await page.waitForFunction((button) => {
     if (document.querySelector('progress').value < 0.35) return false

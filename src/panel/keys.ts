@@ -1,12 +1,14 @@
-// Keys and positions of the keypad, read from photos of a real pendant.
-export const modes = [
+// Keys and positions of the keypads, read from photos of real pendants. The
+// mill and the lathe differ in the jog keys, one row of functions and two mode keys.
+const modeRows = (forward: string, reverse: string) => [
   ['EDIT', 'INSERT', 'ALTER', 'DELETE', 'UNDO'],
   ['MEMORY', 'SINGLE BLOCK', 'GRAPHICS', 'OPTION STOP', 'BLOCK DELETE'],
-  ['MDI', 'COOLANT', 'HANDLE SCROLL', 'TURRET FWD', 'TURRET REV'],
+  ['MDI', 'COOLANT', 'HANDLE SCROLL', forward, reverse],
   ['HANDLE JOG', '.0001 .1', '.001 1.', '.01 10.', '.1 100.'],
   ['ZERO RETURN', 'ALL', 'ORIGIN', 'SINGLE', 'HOME G28'],
   ['LIST PROGRAM', 'SELECT PROGRAM', 'BACK', 'FORWARD', 'ERASE PROGRAM'],
 ]
+export const modes = modeRows('ATC FWD', 'ATC REV')
 export const displayKeys = [
   'PROGRAM',
   'POSITION',
@@ -19,8 +21,25 @@ export const displayKeys = [
 ]
 export const cursorKeys = ['HOME', 'UP', 'PAGE UP', 'LEFT', '', 'RIGHT', 'END', 'DOWN', 'PAGE DOWN']
 export const resets = ['RESET', 'POWER UP', 'RECOVER']
-export const functions = ['F1', 'F2', 'F3', 'F4', 'X DIAMETER MEASURE', 'NEXT TOOL', 'X/Z', 'Z FACE MEASURE']
-export const jogs = [
+const functions = ['F1', 'F2', 'F3', 'F4']
+const millJogs = [
+  'CHIP FWD',
+  '+A/C',
+  '+Z',
+  '-Y',
+  'CLNT UP',
+  'CHIP STOP',
+  '+X',
+  'JOG LOCK',
+  '-X',
+  'CLNT DOWN',
+  'CHIP REV',
+  '+Y',
+  '-Z',
+  '-A/C',
+  'AUX CLNT',
+]
+const latheJogs = [
   'TS LEFT',
   '-C',
   '+X',
@@ -57,6 +76,29 @@ export const overrides = [
 ]
 export const letters = ['SHIFT', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ;()']
 export const numbers = [...'789456123-0.', 'CANCEL', 'SPACE', 'ENTER']
+// Every group of keys, in the order of the panel.
+const keypad = (functions: string[], modes: string[][], jogs: string[]): Record<string, string[]> => ({
+  resets,
+  functions,
+  'display-keys': displayKeys,
+  cursor: cursorKeys,
+  modes: modes.flat(),
+  jogs,
+  overrides,
+  letters,
+  numbers,
+})
+const millKeypad = keypad(
+  [...functions, 'TOOL OFFSET MEASURE', 'NEXT TOOL', 'TOOL RELEASE', 'PART ZERO SET'],
+  modes,
+  millJogs,
+)
+const latheKeypad = keypad(
+  [...functions, 'X DIAMETER MEASURE', 'NEXT TOOL', 'X/Z', 'Z FACE MEASURE'],
+  modeRows('TURRET FWD', 'TURRET REV'),
+  latheJogs,
+)
+export const keypadOf = (lathe: boolean) => (lathe ? latheKeypad : millKeypad)
 export const shifted: Record<string, string> = {
   '0': '=',
   '1': '*',
@@ -106,15 +148,18 @@ export function keyBox(group: string, index: number) {
   }
 }
 // Legends with a symbol: the shape and the words with their centers, all in a
-// 100 x 100 box in the middle of the key.
-type Legend = { mark: string; words?: [string, number, number][] }
-export const legends: Record<string, Legend> = {
+// 100 x 100 box in the middle of the key. A word can have its own size.
+type Legend = { mark: string; color?: string; words?: [string, number, number, number?][] }
+const legends: Record<string, Legend> = {
   UP: { mark: 'M22 65 50 35 78 65Z' },
   DOWN: { mark: 'M22 35 50 65 78 35Z' },
   LEFT: { mark: 'M35 50 65 22V78Z' },
   RIGHT: { mark: 'M65 50 35 22V78Z' },
   BACK: { mark: 'M22 50 50 26V40H78V60H50V74Z' },
   FORWARD: { mark: 'M78 50 50 26V40H22V60H50V74Z' },
+}
+const latheLegends: Record<string, Legend> = {
+  ...legends,
   'X/Z': {
     mark: 'M27 74 74 26 77 29 30 77Z',
     words: [
@@ -133,10 +178,38 @@ export const legends: Record<string, Legend> = {
   '-X': { mark: 'M26 58 50 84 74 58Z', words: [['-X', 38, 27]] },
   '+C': { mark: 'M86 87V57L56 87Z', words: [['+C', 35, 27]] },
 }
+const YELLOW = '#f0d21c'
+const millLegends: Record<string, Legend> = {
+  ...legends,
+  '+A/C': {
+    mark: 'M15 7H68L7 70V15Q7 7 15 7Z',
+    color: YELLOW,
+    words: [
+      ['-B', 27, 31, 0.7],
+      ['+A/C', 54, 80, 0.9],
+    ],
+  },
+  '+Z': { mark: 'M22 46 49 18 76 46Z', words: [['+Z', 47, 78]] },
+  '-Y': { mark: 'M47 16H83V53Z', words: [['-Y', 28, 78]] },
+  '+X': { mark: 'M12 54 41 26V82Z', words: [['+X', 69, 54]] },
+  '-X': { mark: 'M85 54 56 26V82Z', words: [['-X', 27, 54]] },
+  '+Y': { mark: 'M16 53V90H53Z', words: [['+Y', 66, 29]] },
+  '-Z': { mark: 'M23 62 50 90 77 62Z', words: [['-Z', 49, 28]] },
+  '-A/C': {
+    mark: 'M85 93H32L93 30V85Q93 93 85 93Z',
+    color: YELLOW,
+    words: [
+      ['-A/C', 42, 24, 0.9],
+      ['+B', 73, 73, 0.7],
+    ],
+  },
+}
+export const legendOf = (key: string, lathe: boolean): Legend | undefined =>
+  (lathe ? latheLegends : millLegends)[key]
 const blueKeys = ['POWER UP', 'RECOVER', 'HOME', 'PAGE UP', 'PAGE DOWN', 'END']
 export function keyColor(key: string, group: string) {
   if (key === 'RESET') return 'amber'
-  if (blueKeys.includes(key) || key.startsWith('CHIP') || key.startsWith('TS ')) return 'blue'
+  if (blueKeys.includes(key) || /^(CHIP|CLNT|TS) |^AUX CLNT$/.test(key)) return 'blue'
   if (group === 'jogs' || group === 'cursor') return 'ivory'
   if (['display-keys', 'overrides', 'numbers'].includes(group)) return 'dark'
   return modes.some((row) => row[0] === key) ? 'modekey' : ''
@@ -154,10 +227,10 @@ export const keyHelp: Record<string, string> = {
   F2: 'Program editor',
   F3: 'Show or hide the toolpath',
   F4: 'Enlarge the LCD',
-  'X DIAMETER MEASURE': 'Set the work zero of the selected axis at the current position',
-  'NEXT TOOL': 'Change to the next tool. Type T0 first to remove the tool',
-  'X/Z': 'Switch the handle between X and Z',
-  'Z FACE MEASURE': 'Set the tool length from the current Z position',
+  'TOOL OFFSET MEASURE': 'Set the tool length from the current Z position',
+  'NEXT TOOL': 'Change to the next tool',
+  'TOOL RELEASE': 'Remove the tool from the spindle, or load the one that was removed',
+  'PART ZERO SET': 'Set the work zero of the selected axis at the current position',
   PROGRAM: 'Show the program',
   POSITION: 'Show positions, switch coordinate system',
   OFFSET: 'Switch between tool and work offsets',
@@ -179,8 +252,8 @@ export const keyHelp: Record<string, string> = {
   MDI: 'Manual data input mode',
   COOLANT: 'Coolant on / off',
   'HANDLE SCROLL': 'Move the cursor with the handle',
-  'TURRET FWD': 'Change to the next tool',
-  'TURRET REV': 'Change to the previous tool',
+  'ATC FWD': 'Change to the next tool',
+  'ATC REV': 'Change to the previous tool',
   'HANDLE JOG': 'Handle and jog mode',
   'ZERO RETURN': 'Zero return mode',
   ALL: 'Return all axes to zero',
@@ -200,7 +273,7 @@ export const keyHelp: Record<string, string> = {
   'CHIP FWD': 'Run the chip auger forward',
   'CHIP STOP': 'Stop the chip auger',
   'CHIP REV': 'Run the chip auger in reverse',
-  RAPID: 'Rapid speed on / off for the axis keys',
+  'JOG LOCK': 'Keep an axis moving after its key is released. Press again to stop',
   FWD: 'Spindle clockwise (type a speed first to set it)',
   STOP: 'Spindle stop',
   REV: 'Spindle counterclockwise (type a speed first to set it)',
@@ -221,6 +294,8 @@ const latheHelp: Record<string, string> = {
   'X DIAMETER MEASURE': 'Set the X geometry of the tool. Type the measured diameter first',
   'Z FACE MEASURE':
     'Set the Z geometry of the tool at the current position, or the work zero on the work page',
+  'X/Z': 'Switch the handle between X and Z',
+  RAPID: 'Rapid speed on / off for the axis keys',
   'NEXT TOOL': 'Index to the next station, or to the number typed',
   'TURRET FWD': 'Index to the next station',
   'TURRET REV': 'Index to the previous station',
@@ -237,7 +312,10 @@ export function explanation(key: string, lathe = false) {
   if (lathe && /^[+-]Y$/.test(key)) return 'Not fitted on this machine'
   if (keyHelp[key]) return keyHelp[key]
   if (/^[+-][XYZ]$/.test(key)) return 'Jog ' + key[1] + ' in the ' + key[0] + ' direction'
-  if (key.startsWith('TS ') || /^[+-]C$/.test(key)) return 'Not fitted on this machine'
+  if (key.includes('A/C')) return 'Rotary axis. Not fitted on this machine'
+  if (key.startsWith('CLNT ')) return 'Programmable coolant nozzle. Not fitted on this machine'
+  if (key === 'AUX CLNT') return 'Coolant through the spindle. Not fitted on this machine'
+  if (/^[+-]C$/.test(key)) return 'Not fitted on this machine'
   if (key.includes('RAPID')) return 'Rapid override ' + key.split(' ')[0]
   if (key.includes('%'))
     return (key.includes('SPINDLE') ? 'Spindle' : 'Feed') + ' override ' + key.split(' ')[0]

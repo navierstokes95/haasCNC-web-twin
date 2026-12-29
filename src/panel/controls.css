@@ -585,6 +585,14 @@
 .jogs .key[data-name='RAPID'] {
   font-size: 0.95cqw;
 }
+.jogs .key[data-name='JOG LOCK'],
+.jogs .key[data-name^='CHIP'],
+.jogs .key[data-name*='CLNT'] {
+  font-size: 0.98cqw;
+}
+.resets .key[data-name='POWER UP'] {
+  font-size: 0.8cqw;
+}
 .keypad .jogs .key[data-name='TS RAPID'] span:last-child {
   font-size: 1.02cqw;
 }

@@ -23,8 +23,8 @@ export class Pendant extends Operator {
   column = 0
   posTab = 0
   settingIndex = 0
-  // The RAPID key between the axis keys.
-  rapidJog = false
+  // JOG LOCK keeps the axis moving after its key is released.
+  jogLock = false
   private back: Display = 'position'
   private undoStack: { text: string; cursor: number }[] = []
 
@@ -34,14 +34,45 @@ export class Pendant extends Operator {
   get arrowJog() {
     return this.mode === 'JOG' && this.display === 'position'
   }
-  override get jogFeed() {
-    return this.rapidJog ? (this.spec.rapid * this.rapidOverride) / 100 : super.jogFeed
+  override selectAxis(axis: Axis, direction: number) {
+    const result = super.selectAxis(axis, direction)
+    if (this.jogLock) this.jogDelay = 0
+    return result
+  }
+  override releaseAxis() {
+    if (!this.jogLock) super.releaseAxis()
+  }
+  override cancelJog() {
+    this.jogLock = false
+    super.cancelJog()
+  }
+  // Every stop also ends JOG LOCK, so that no axis starts to run by itself.
+  override hold(reason?: Parameters<Operator['hold']>[0]) {
+    this.jogLock = false
+    super.hold(reason)
+  }
+  protected override stopOutputs() {
+    this.jogLock = false
+    super.stopOutputs()
+  }
+  override tick(dt: number) {
+    const moving = this.jogDir
+    super.tick(dt)
+    // The axis has reached the end of its travel.
+    if (moving && !this.jogDir && this.jogLock) {
+      this.jogLock = false
+      this.changed()
+    }
+  }
+  override toggleDoor() {
+    this.jogLock = false
+    super.toggleDoor()
   }
   setMode(mode: Mode) {
     if (this.locked) return
     if (this.status === 'complete') this.reset()
     this.jogDir = 0
-    this.rapidJog = false
+    this.jogLock = false
     this.handle = 'axis'
     this.mode = mode
     this.cursor = mode === 'MDI' ? Math.max(0, this.lines.length - 1) : 0
@@ -187,7 +218,7 @@ export class Pendant extends Operator {
     if (this.input) this.edit('INSERT')
   }
   protected resetPanel() {
-    this.shift = this.rapidJog = false
+    this.shift = this.jogLock = false
     this.posTab = this.row = this.column = this.settingIndex = 0
     this.offsetTab = 'tool'
   }
@@ -224,21 +255,22 @@ export class Pendant extends Operator {
     if (key === 'F2' && !this.locked) return this.open('editor')
     if (key === 'F3') return this.toggleSetting(1)
     if (key === 'F4') return this.open('screen')
-    if (key.endsWith(' MEASURE')) return this.measure(key.startsWith('X'))
+    if (key === 'TOOL OFFSET MEASURE') return this.measure(false)
+    if (key === 'PART ZERO SET') return this.measure(true)
     // T0 leaves the spindle empty.
     if (key === 'NEXT TOOL' && /^T?0+$/i.test(this.input)) {
       this.input = ''
       key = 'TOOL RELEASE'
     }
-    if (key === 'NEXT TOOL' || key === 'TURRET FWD' || key === 'TURRET REV') {
+    if (key === 'NEXT TOOL' || /^(ATC|TURRET) (FWD|REV)$/.test(key)) {
       const pockets = this.spec.pockets
       const n = this.modal.tool || this.modal.selected || pockets
-      const next = ((n + (key === 'TURRET REV' ? -2 : 0) + pockets) % pockets) + 1
+      const next = ((n + (/^(ATC|TURRET) REV$/.test(key) ? -2 : 0) + pockets) % pockets) + 1
       if (this.changeTool(this.input ? Number(this.input.toUpperCase().replace(/^T/, '')) : next))
         this.input = ''
       return
     }
-    if (this.viseOpen && ['TOOL RELEASE', 'CHIP FWD', 'CHIP REV'].includes(key))
+    if (this.viseOpen && ['TOOL RELEASE', 'JOG LOCK', 'CHIP FWD', 'CHIP REV'].includes(key))
       return this.inform('Close the vise in Setup')
     if (key === 'TOOL RELEASE') {
       if (this.active || this.rpm || !this.ok || !['MDI', 'JOG', 'ZERO'].includes(this.mode))
@@ -298,14 +330,10 @@ export class Pendant extends Operator {
     } else if (key.startsWith('CHIP')) {
       if (!this.ok || this.doorOpen) return this.inform('Check the door and machine state')
       this.auger = key === 'CHIP FWD' ? 1 : key === 'CHIP REV' ? -1 : 0
-    } else if (key === 'RAPID') {
+    } else if (key === 'JOG LOCK') {
       if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
-      this.rapidJog = !this.rapidJog
-    } else if (key === 'X/Z') {
-      if (this.mode !== 'JOG') return this.inform('Select HANDLE JOG')
-      this.cancelJog()
-      this.axis = this.axis === 'x' ? 'z' : 'x'
-      this.handle = 'axis'
+      if (this.jogLock) this.cancelJog()
+      else this.jogLock = true
     } else if (/^[+-][XYZ]$/.test(key)) {
       this.selectAxis(key[1].toLowerCase() as Axis, key[0] === '+' ? 1 : -1)
       this.releaseAxis()
@@ -335,7 +363,7 @@ export class Pendant extends Operator {
     if (key === 'OPTION STOP') return this.optionalStop
     if (key === 'BLOCK DELETE') return this.blockDelete
     if (key === 'COOLANT') return this.modal.coolant
-    if (key === 'RAPID') return this.rapidJog
+    if (key === 'JOG LOCK') return this.jogLock
     if (key === 'HANDLE SCROLL') return this.handle === 'scroll'
     if (key === 'HANDLE FEED') return this.handle === 'feed'
     if (key === 'HANDLE SPINDLE') return this.handle === 'spindle'

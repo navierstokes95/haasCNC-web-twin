@@ -309,7 +309,7 @@ function st10ControlConsole(parent: T.Group) {
   cylinder(g, metal(0xffc824, 0.1), 32, 15, -161, 30, 13).rotation.x = Math.PI / 2
   button(-161, -93, 38, m.satin)
   ring(g, m.gunmetal, 32, 3, -161, -93, 23)
-  decal(g, cabinetKeys(), 307, 199, 56, -132, 5)
+  decal(g, cabinetKeys(true), 307, 199, 56, -132, 5)
 
   // Status lamp
   for (let i = 0; i < 3; i++) cylinder(g, m.gunmetal, 26, 13, 165, 254 + i * 13, -78)

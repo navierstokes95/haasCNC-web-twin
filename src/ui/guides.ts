@@ -40,7 +40,7 @@ export const haasGuide: Guide = [
       ],
       [
         'Step size',
-        'The four keys to the right of HANDLE JOG are 0.001, 0.01, 0.1 and 1 mm. RAPID in the middle of the axis keys switches held keys to rapid speed. X/Z switches the handle between X and Z.',
+        'The four keys to the right of HANDLE JOG are 0.001, 0.01, 0.1 and 1 mm. JOG LOCK keeps an axis moving after you release its key. Press it again or FEED HOLD to stop.',
       ],
       [
         'Positions and offsets',
@@ -52,7 +52,7 @@ export const haasGuide: Guide = [
       ],
       [
         'Measure',
-        'Store the current position with X DIAMETER MEASURE on a work offset cell of any axis or Z FACE MEASURE on a tool offset. The real tool sizes are fixed.',
+        'Store the current position with PART ZERO SET on a work offset cell or TOOL OFFSET MEASURE on a tool offset. The real tool sizes are fixed.',
       ],
     ],
   ],
@@ -267,7 +267,7 @@ export const st10Guide: Guide = [
       ],
       [
         'Manual feed',
-        'Press HANDLE JOG, choose ±X or ±Z and drag the handle. The lathe has no Y axis. TURRET FWD and REV index the turret.',
+        'Press HANDLE JOG, choose ±X or ±Z and drag the handle. The lathe has no Y axis. RAPID switches held axis keys to rapid speed and X/Z switches the handle between X and Z. TURRET FWD and REV index the turret.',
       ],
       [
         'Tool geometry',

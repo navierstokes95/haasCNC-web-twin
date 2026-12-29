@@ -1,17 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { Pendant } from '../src/panel/pendant'
-import {
-  modes,
-  letters,
-  functions,
-  overrides,
-  displayKeys,
-  cursorKeys,
-  numbers,
-  jogs,
-  resets,
-} from '../src/panel/keys'
+import { LathePendant } from '../src/panel/lathePendant'
+import { keypadOf } from '../src/panel/keys'
 import { ORIGIN, point, tip } from '../src/cnc/machine'
 
 function panel() {
@@ -20,18 +11,26 @@ function panel() {
 function keys(s: Pendant, ...names: string[]) {
   for (const name of names) s.press(name)
 }
-test('Keypad has unique keys', () => {
-  const keys = [
-    ...modes.flat(),
-    ...letters,
-    ...functions,
-    ...overrides,
-    ...displayKeys,
-    ...cursorKeys,
-    ...numbers,
-    ...jogs,
-  ].filter(Boolean)
-  assert.equal(keys.length, new Set(keys).size)
+const allKeys = (lathe: boolean) => Object.values(keypadOf(lathe)).flat().filter(Boolean)
+test('Both keypads have 132 unique keys', () => {
+  for (const lathe of [false, true]) {
+    assert.equal(allKeys(lathe).length, 132)
+    assert.equal(new Set(allKeys(lathe)).size, 132)
+  }
+})
+test('The VF-2 has the jog and function keys of the photographed mill, without lathe keys', () => {
+  const { functions, jogs, modes } = keypadOf(false)
+  assert.deepEqual(functions.slice(4), ['TOOL OFFSET MEASURE', 'NEXT TOOL', 'TOOL RELEASE', 'PART ZERO SET'])
+  assert.deepEqual(
+    [jogs.slice(0, 5), jogs.slice(5, 10), jogs.slice(10)],
+    [
+      ['CHIP FWD', '+A/C', '+Z', '-Y', 'CLNT UP'],
+      ['CHIP STOP', '+X', 'JOG LOCK', '-X', 'CLNT DOWN'],
+      ['CHIP REV', '+Y', '-Z', '-A/C', 'AUX CLNT'],
+    ],
+  )
+  assert.ok(modes.includes('ATC FWD') && modes.includes('ATC REV'))
+  assert.ok(!allKeys(false).some((key) => /^TS |TURRET|DIAMETER|FACE|^X.Z$|^RAPID$/.test(key)))
 })
 test('Type MDI with the faceplate, save a modal feed, reuse it and erase', () => {
   const s = panel()
@@ -73,9 +72,9 @@ test('Work and tool register entry with physical tip unaffected', () => {
   assert.equal(s.work.z, physical.z - 10)
   keys(s, 'OFFSET', 'RIGHT', '-', '2', '0', '0', 'ENTER')
   assert.equal(s.offsets.work[0].y, -200)
-  keys(s, 'X DIAMETER MEASURE')
+  keys(s, 'PART ZERO SET')
   assert.equal(s.offsets.work[0].y, ORIGIN.y)
-  keys(s, 'RIGHT', 'X DIAMETER MEASURE')
+  keys(s, 'RIGHT', 'PART ZERO SET')
   assert.equal(s.work.z, 0)
   assert.deepEqual(s.physical, physical)
 })
@@ -91,7 +90,7 @@ test('Edit keys operate on the selected program, undo and re-run', () => {
 })
 test('Tool change during feed hold resumes from same pocket, e-stop interrupts', () => {
   const s = panel()
-  keys(s, 'TURRET FWD')
+  keys(s, 'ATC FWD')
   s.tick(2)
   assert.equal(s.modal.tool, 1)
   assert.ok(s.toolChange > 0)
@@ -104,7 +103,7 @@ test('Tool change during feed hold resumes from same pocket, e-stop interrupts',
   assert.equal(s.modal.tool, 2)
   assert.equal(s.modal.h, 2)
   assert.deepEqual(s.work, tip(s.machine, 2))
-  keys(s, 'TURRET REV')
+  keys(s, 'ATC REV')
   s.tick(0.5)
   s.press('EMERGENCY STOP')
   s.tick(10)
@@ -112,7 +111,7 @@ test('Tool change during feed hold resumes from same pocket, e-stop interrupts',
   assert.equal(s.status, 'estop')
   assert.equal(s.modal.tool, 2)
 })
-test('Short jog taps emit a single step. RAPID speeds up a held key and a page change stops it', () => {
+test('Short jog taps emit a single step. JOG LOCK keeps the axis moving until it is stopped', () => {
   const s = panel()
   keys(s, 'HANDLE JOG', '.01 10.')
   s.selectAxis('z', 1)
@@ -125,17 +124,57 @@ test('Short jog taps emit a single step. RAPID speeds up a held key and a page c
   s.tick(0.1)
   s.releaseAxis()
   assert.ok(Math.abs(s.work.z - (70 - (0.07 * 254) / 60)) < 1e-9)
-  keys(s, 'RAPID')
+  // One step of 0.1 mm, then 254 mm/min without a delay and without a held key.
+  const before = s.work.z
+  keys(s, 'JOG LOCK', '-Z')
+  s.tick(0.1)
+  assert.ok(Math.abs(s.work.z - (before - 0.1 - (0.1 * 254) / 60)) < 1e-9)
+})
+test('Every way to stop also releases JOG LOCK', () => {
+  const stops: Record<string, (s: Pendant) => void> = {
+    'JOG LOCK': (s) => s.press('JOG LOCK'),
+    'another page': (s) => s.press('OFFSET'),
+    'another mode': (s) => s.press('MEMORY'),
+    'FEED HOLD': (s) => s.press('FEED HOLD'),
+    RESET: (s) => s.press('RESET'),
+    'the door': (s) => s.toggleDoor(),
+    'the emergency stop': (s) => s.eStop(),
+    'power off': (s) => s.press('POWER OFF'),
+  }
+  for (const [name, stop] of Object.entries(stops)) {
+    const s = panel()
+    keys(s, 'HANDLE JOG', 'JOG LOCK', '-Z')
+    s.tick(0.1)
+    assert.ok(s.jogDir && s.keyActive('JOG LOCK'), name)
+    stop(s)
+    const stopped = s.machine.z
+    s.tick(1)
+    assert.equal(s.machine.z, stopped, name)
+    assert.equal(s.jogLock, false, name)
+  }
+})
+test('JOG LOCK ends at the end of the travel', () => {
+  const s = panel()
+  keys(s, 'HANDLE JOG', '.1 100.', 'JOG LOCK', '+X')
+  for (let i = 0; i < 400 && s.jogDir; i++) s.tick(0.1)
+  assert.equal(s.machine.x, 0)
+  assert.equal(s.jogLock, false)
+  assert.match(s.notice, /travel limit/)
+})
+test('On the lathe RAPID speeds up a held key, X/Z selects the handle axis and a page change stops the jog', () => {
+  const s = new LathePendant([{ name: 'O100.nc', text: 'O100\nM30' }])
+  keys(s, 'HANDLE JOG', '.01 10.', 'RAPID')
   assert.ok(s.keyActive('RAPID'))
+  const start = s.machine.z
   s.selectAxis('z', -1)
   s.tick(0.2)
   s.tick(0.05)
   assert.ok(s.jogDir)
   s.press('OFFSET')
-  const stopped = s.work.z
-  assert.ok(stopped < 62)
+  const stopped = s.machine.z
+  assert.ok(stopped < start - 8)
   s.tick(3)
-  assert.equal(s.work.z, stopped)
+  assert.equal(s.machine.z, stopped)
   assert.equal(s.jogDir, 0)
   keys(s, 'HANDLE JOG')
   assert.equal(s.keyActive('RAPID'), false)
@@ -171,21 +210,21 @@ test('Stock exchange will not embed a tool. Setup restore preserves files and re
 })
 test('Opening tool offsets after an exchange defaults to the new tool', () => {
   const s = panel()
-  keys(s, 'TURRET FWD')
+  keys(s, 'ATC FWD')
   s.tick(8)
   s.press('OFFSET')
   assert.equal(s.row, 1)
   assert.equal(s.offsetValue(), 120)
 })
-test('Every key of the pendant responds, and T0 with NEXT TOOL removes the tool', () => {
-  const all = [...resets, ...functions, ...displayKeys, ...cursorKeys, ...modes.flat(), ...jogs]
-  all.push(...overrides, ...letters, ...numbers)
-  assert.equal(all.filter(Boolean).length, 132)
-  for (const key of all.filter(Boolean)) {
+test('Every key of the pendant responds. TOOL RELEASE, or T0 with NEXT TOOL, removes the tool', () => {
+  for (const key of allKeys(false)) {
     const s = panel()
     s.press(key)
-    assert.equal(/Not fitted/.test(s.notice), /^TS |^[+-]C$/.test(key), key)
+    assert.equal(/Not fitted/.test(s.notice), /A\/C$|CLNT/.test(key), key)
   }
+  const r = panel()
+  keys(r, 'MDI', 'TOOL RELEASE')
+  assert.equal(r.dialog, 'release')
   const s = panel()
   keys(s, 'MDI', 'T', '0', 'NEXT TOOL')
   assert.equal(s.dialog, 'release')

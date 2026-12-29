@@ -1,20 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
-import {
-  cursorKeys,
-  displayKeys,
-  explanation,
-  functions,
-  jogs,
-  keyBox,
-  keyColor,
-  legends,
-  letters,
-  modes,
-  numbers,
-  overrides,
-  resets,
-  shifted,
-} from './keys'
+import { explanation, keyBox, keyColor, keypadOf, legendOf, shifted } from './keys'
 import type { Operator } from './operator'
 import { type Pendant } from './pendant'
 import { LathePendant } from './lathePendant'
@@ -198,8 +183,9 @@ const Key = memo(function Key({
     )
   const axis = /^[+-][XYZ]$/.test(name)
   const tsJog = name === 'TS LEFT' || name === 'TS RIGHT'
-  const legend = legends[name]
-  const title = explanation(name, isLathe(s.spec))
+  const lathe = isLathe(s.spec)
+  const legend = legendOf(name, lathe)
+  const title = explanation(name, lathe)
   return (
     <button
       style={place}
@@ -244,10 +230,10 @@ const Key = memo(function Key({
       {legend ? (
         <span className="legend">
           <svg viewBox="0 0 100 100" aria-hidden="true">
-            <path d={legend.mark} />
+            <path d={legend.mark} fill={legend.color} />
           </svg>
-          {legend.words?.map(([word, left, top]) => (
-            <span key={word} style={{ left: left + '%', top: top + '%' }}>
+          {legend.words?.map(([word, left, top, size = 1]) => (
+            <span key={word} style={{ left: left + '%', top: top + '%', fontSize: size + 'em' }}>
               {word}
             </span>
           ))}
@@ -258,10 +244,10 @@ const Key = memo(function Key({
     </button>
   )
 })
-function Keys({ s, kind, keys }: { s: Pendant; kind: string; keys: string[] }) {
+function Keys({ s, kind }: { s: Pendant; kind: string }) {
   return (
     <div className={'key-group ' + kind}>
-      {keys.map((name, i) => (
+      {keypadOf(isLathe(s.spec))[kind].map((name, i) => (
         <Key key={name} name={name} index={i} s={s} active={s.keyActive(name)} kind={kind} />
       ))}
     </div>
@@ -300,17 +286,17 @@ export function Controls({ s }: Props) {
           <Screen s={s} />
         </div>
         <div className="keypad">
-          <Keys s={s} kind="resets" keys={resets} />
-          <Keys s={s} kind="functions" keys={functions} />
+          <Keys s={s} kind="resets" />
+          <Keys s={s} kind="functions" />
           <div className="key-caption display-caption">DISPLAY</div>
-          <Keys s={s} kind="display-keys" keys={displayKeys} />
-          <Keys s={s} kind="cursor" keys={cursorKeys} />
-          <Keys s={s} kind="modes" keys={modes.flat()} />
-          <Keys s={s} kind="jogs" keys={jogs} />
+          <Keys s={s} kind="display-keys" />
+          <Keys s={s} kind="cursor" />
+          <Keys s={s} kind="modes" />
+          <Keys s={s} kind="jogs" />
           <div className="key-caption overrides-caption">OVERRIDES</div>
-          <Keys s={s} kind="overrides" keys={overrides} />
-          <Keys s={s} kind="letters" keys={letters} />
-          <Keys s={s} kind="numbers" keys={numbers} />
+          <Keys s={s} kind="overrides" />
+          <Keys s={s} kind="letters" />
+          <Keys s={s} kind="numbers" />
         </div>
       </div>
     </div>
@@ -325,17 +311,6 @@ const sections = [
   { name: 'Numbers', groups: ['numbers'] },
   { name: 'Functions', groups: ['resets', 'functions', 'overrides'] },
 ]
-const layouts: Record<string, string[]> = {
-  modes: modes.flat(),
-  'display-keys': displayKeys,
-  cursor: cursorKeys,
-  jogs,
-  letters,
-  numbers,
-  resets,
-  functions,
-  overrides,
-}
 export function KeypadView({ s }: Props) {
   const [tab, setTab] = useState(0)
   const section = sections[tab]
@@ -353,7 +328,7 @@ export function KeypadView({ s }: Props) {
       </nav>
       <div className="large-keypad metal-face">
         {section.groups.map((kind) => (
-          <Keys s={s} key={kind} kind={kind} keys={layouts[kind]} />
+          <Keys s={s} key={kind} kind={kind} />
         ))}
         {tab === 2 && (
           <div className="touch-jog">

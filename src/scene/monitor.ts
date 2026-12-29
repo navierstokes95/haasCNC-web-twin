@@ -2,21 +2,7 @@ import type { Controller } from '../cnc/controller'
 import { activeCodes } from '../cnc/planner'
 import { latheCodes } from '../cnc/lathePlanner'
 import { AXES, clock, fmt, isLathe, pad } from '../cnc/machine'
-import {
-  cursorKeys,
-  displayKeys,
-  functions,
-  jogs,
-  keyBox,
-  keyColor,
-  legends,
-  letters,
-  modes,
-  numbers,
-  overrides,
-  resets,
-  shifted,
-} from '../panel/keys'
+import { keyBox, keyColor, keypadOf, legendOf, shifted } from '../panel/keys'
 import { canvasMap } from './parts'
 
 export type MachineState = Controller & {
@@ -156,7 +142,7 @@ const faces: Record<string, string> = {
   ivory: '#efebdf',
   amber: '#f6521b',
 }
-export function cabinetKeys() {
+export function cabinetKeys(lathe = false) {
   const W = 1350,
     H = 886
   return canvasMap(W, H, (c) => {
@@ -202,17 +188,17 @@ export function cabinetKeys() {
         rim.addColorStop(1, '#b3aea8')
         shape(rim, 0)
         shape(faces[color], 5)
-        const legend = legends[key]
+        const legend = legendOf(key, lathe)
         if (legend) {
           const size = Math.min(w, h)
           c.save()
           c.translate(cx - size / 2, cy - size / 2)
           c.scale(size / 100, size / 100)
-          c.fillStyle = '#1c2024'
+          c.fillStyle = legend.color ?? '#1c2024'
           c.fill(new Path2D(legend.mark))
           c.restore()
-          for (const [word, left, top] of legend.words ?? [])
-            write(word, cx + (left / 100 - 0.5) * size, cy + (top / 100 - 0.5) * size, 19)
+          for (const [word, left, top, scale = 1] of legend.words ?? [])
+            write(word, cx + (left / 100 - 0.5) * size, cy + (top / 100 - 0.5) * size, 19 * scale)
           return
         }
         const words = key === 'POWER UP' ? [key] : key.split(' ')
@@ -229,15 +215,7 @@ export function cabinetKeys() {
         )
         if (shifted[key]) write(shifted[key], x + 17, y + 16, 15, '#ffef3c')
       })
-    group('resets', resets)
-    group('functions', functions)
-    group('display-keys', displayKeys)
-    group('cursor', cursorKeys)
-    group('modes', modes.flat())
-    group('jogs', jogs)
-    group('overrides', overrides)
-    group('letters', letters)
-    group('numbers', numbers)
+    for (const [name, keys] of Object.entries(keypadOf(lathe))) group(name, keys)
     caption('DISPLAY', 0.316 * W, 12, 0.287 * W)
     caption('OVERRIDES', 0.003 * W, 0.634 * H, 0.289 * W)
   })

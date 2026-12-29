@@ -69,20 +69,20 @@ In **Top**, press the ruler and click point A, then point B on the part. You get
 
 ## 2. Move by hand
 
-The keypad follows photos of a real Haas pendant key by key. That pendant belongs to a lathe, so some legends are unusual for a mill. **TURRET FWD / REV** and the two **MEASURE** keys do the matching job of the mill, and the TS and ±C keys only show that they are not fitted.
+The function and jog keys follow a photo of a real Haas mill pendant. The photo does not show the right part of the keypad. Those keys follow photos of a Haas lathe pendant, with **ATC FWD / REV** in place of the turret keys. The A/C axis and the **CLNT** keys belong to options and only show that they are not fitted.
 
 | Task | In this simulator |
 | --- | --- |
 | Home | After **POWER OFF → POWER ON**, close the door and press **POWER UP**. Wait until all axes are home. **ZERO RETURN → ALL** also homes them |
 | Jog | The four keys right of **HANDLE JOG** select 0.001, 0.01, 0.1 or 1 mm. A short press of ±X, ±Y or ±Z moves one step and holding it moves continuously |
-| Handle | Select an axis in **POSITION**, then scroll, drag or use − / + beside the handle. **X/Z** switches between X and Z. **RAPID** switches held axis keys to rapid speed |
+| Handle | Select an axis in **POSITION**, then scroll, drag or use − / + beside the handle. **JOG LOCK** keeps an axis moving after you release its key. Press it again or **FEED HOLD** to stop |
 | Manual data input | In **MDI**, type for example `G90 G00 X20 Y10`, then **ENTER → CYCLE START**. Earlier lines run too. **ERASE PROGRAM** clears them |
-| Tool change | **TURRET FWD / TURRET REV** selects the next or previous tool. Type `T03` and press **TURRET FWD** to select T03. Type `T0` and press **NEXT TOOL** to remove the tool |
+| Tool change | **ATC FWD / ATC REV** selects the next or previous tool. Type `T03` and press **ATC FWD** to select T03. **TOOL RELEASE** removes the tool |
 | Spindle and coolant | Type a speed and press **FWD / REV**. **STOP** stops it. **COOLANT** switches the coolant |
 
 ### Watch a tool change
 
-Choose **Inside**, set the speed to **0.5×** and press **TURRET FWD** to see T01 change to T02. The fork enters the groove of the holder, the head lifts, the carousel turns, the head takes the next tool and the carousel moves back to the left. Stop anywhere with **FEED HOLD** and continue with **CYCLE START**.
+Choose **Inside**, set the speed to **0.5×** and press **ATC FWD** to see T01 change to T02. The fork enters the groove of the holder, the head lifts, the carousel turns, the head takes the next tool and the carousel moves back to the left. Stop anywhere with **FEED HOLD** and continue with **CYCLE START**.
 
 The shape approximates the Haas [20-pocket umbrella tool changer diagram](https://haascnc.com/content/dam/haascnc/en/service/diagrams/exploded-view-diagrams/umbrella-tool-changer---20-pocket---40-taper.pdf). Clearances and timing are values of this simulator.
 
@@ -90,8 +90,8 @@ The shape approximates the Haas [20-pocket umbrella tool changer diagram](https:
 
 1. Press **OFFSET** and choose the tool or work tab. Click a cell or move to it with the arrow keys.
 2. Type a number and press **ENTER** or **F1** to replace the value. Lengths, diameters, wear and coordinates are in mm.
-3. Select an axis of a work offset and press **X DIAMETER MEASURE** to make the current position its zero. For Z the active tool length is subtracted.
-4. **Z FACE MEASURE** stores the current machine Z minus the Z of the active work offset as the tool length. There is no probing.
+3. Select an axis of a work offset and press **PART ZERO SET** to make the current position its zero. For Z the active tool length is subtracted.
+4. **TOOL OFFSET MEASURE** stores the current machine Z minus the Z of the active work offset as the tool length. There is no probing.
 
 `O01004.nc` shows cutter compensation. In **OFFSET → Tool Offsets**, change the Wear to the right of Dia for T03 and compare the path with **F3**. The compensation is half the sum of diameter and diameter wear of the D number. The tool length is the sum of Length and the Wear next to it.
 
