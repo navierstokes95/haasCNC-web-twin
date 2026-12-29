@@ -1,4 +1,4 @@
-import { AXES, VF2, clamp, toolLength, type Axis, type ToolOffset } from '../cnc/machine'
+import { AXES, VF2, clamp, isLathe, toolLength, type Axis, type MachineSpec, type ToolOffset } from '../cnc/machine'
 import type { NCProgram } from '../cnc/programs'
 import type { Display, Mode } from '../cnc/types'
 import { Operator } from './operator'
@@ -27,8 +27,8 @@ export class Pendant extends Operator {
   private back: Display = 'position'
   private undoStack: { text: string; cursor: number }[] = []
 
-  constructor(samples: NCProgram[]) {
-    super(VF2, samples, 'vf2-programs-v1')
+  constructor(samples: NCProgram[], spec: MachineSpec = VF2, storage = 'vf2-programs-v1') {
+    super(spec, samples, storage)
   }
   get arrowJog() {
     return this.mode === 'JOG' && this.display === 'position'
@@ -73,20 +73,29 @@ export class Pendant extends Operator {
     this.input = ''
     this.changed()
   }
+  offsetAxes(): readonly Axis[] {
+    return isLathe(this.spec) ? (['x', 'z'] as const) : AXES
+  }
   offsetValue() {
+    const axes = this.offsetAxes()
     return this.offsetTab === 'work'
-      ? this.offsets.work[this.row][AXES[this.column]]
+      ? this.offsets.work[this.row][axes[this.column] ?? 'x']
       : this.offsets.tools[this.row][offsetFields[this.column]]
   }
   putOffset(value: number) {
     if (this.locked) return
     if (!Number.isFinite(value) || Math.abs(value) > 9999) return this.inform('Enter a valid offset value')
     if (this.status === 'complete') this.reset()
-    if (this.offsetTab === 'work') this.offsets.work[this.row][AXES[this.column]] = value
-    else {
+    const axes = this.offsetAxes()
+    if (this.offsetTab === 'work') {
+      const a = axes[this.column] ?? 'x'
+      this.offsets.work[this.row][a] = isLathe(this.spec) && a === 'x' ? value * 0.5 : value
+    } else {
       const field: keyof ToolOffset = offsetFields[this.column]
-      if ((field === 'length' || field === 'diameter') && value < 0)
+      if (!isLathe(this.spec) && (field === 'length' || field === 'diameter') && value < 0)
         return this.inform('Length and diameter must be 0 or more')
+      if (isLathe(this.spec) && field === 'diameter' && value < 0)
+        return this.inform('Nose radius must be 0 or more')
       this.offsets.tools[this.row][field] = value
     }
     this.input = ''
@@ -114,15 +123,16 @@ export class Pendant extends Operator {
   }
   moveCursor(amount: number, horizontal = false) {
     const next = (v: number, max: number) => clamp(v + amount, 0, max)
+    const axes = this.offsetAxes()
     if (this.display === 'list') this.listIndex = next(this.listIndex, this.library.length - 1)
     else if (this.display === 'offset') {
       const work = this.offsetTab === 'work'
-      if (horizontal) this.column = next(this.column, work ? 2 : 3)
-      else this.row = next(this.row, work ? 5 : 19)
+      if (horizontal) this.column = next(this.column, work ? axes.length - 1 : 3)
+      else this.row = next(this.row, work ? 5 : this.spec.pockets - 1)
     } else if (this.display === 'setting') this.settingIndex = next(this.settingIndex, 3)
     else if (this.display === 'position') {
       if (horizontal) this.posTab = next(this.posTab, 3)
-      else this.axis = AXES[next(AXES.indexOf(this.axis), 2)]
+      else this.axis = axes[next(Math.max(0, axes.indexOf(this.axis)), axes.length - 1)]
     } else this.cursor = next(this.cursor, this.lines.length - 1)
     this.changed()
   }
@@ -218,8 +228,9 @@ export class Pendant extends Operator {
       key = 'TOOL RELEASE'
     }
     if (key === 'NEXT TOOL' || key === 'TURRET FWD' || key === 'TURRET REV') {
-      const n = this.modal.tool || this.modal.selected || VF2.pockets
-      const next = ((n + (key === 'TURRET REV' ? -2 : 0) + VF2.pockets) % VF2.pockets) + 1
+      const pockets = this.spec.pockets
+      const n = this.modal.tool || this.modal.selected || pockets
+      const next = ((n + (key === 'TURRET REV' ? -2 : 0) + pockets) % pockets) + 1
       if (this.changeTool(this.input ? Number(this.input.toUpperCase().replace(/^T/, '')) : next))
         this.input = ''
       return

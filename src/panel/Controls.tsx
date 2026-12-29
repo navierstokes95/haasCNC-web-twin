@@ -17,6 +17,7 @@ import {
 } from './keys'
 import type { Operator } from './operator'
 import { type Pendant } from './pendant'
+import { LathePendant } from './lathePendant'
 import { type Axis, pad } from '../cnc/machine'
 import { Screen } from './Screen'
 import './controls.css'
@@ -196,6 +197,7 @@ const Key = memo(function Key({
       </span>
     )
   const axis = /^[+-][XYZ]$/.test(name)
+  const tsJog = name === 'TS LEFT' || name === 'TS RIGHT'
   const legend = legends[name]
   const title = explanation(name)
   return (
@@ -219,11 +221,23 @@ const Key = memo(function Key({
               e.currentTarget.setPointerCapture(e.pointerId)
               s.selectAxis(name[1].toLowerCase() as Axis, name[0] === '+' ? 1 : -1)
             }
-          : undefined
+          : tsJog && s instanceof LathePendant
+            ? (e) => {
+                if (e.button !== 0) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                s.holdTailstock(name === 'TS LEFT' ? 1 : -1)
+              }
+            : undefined
       }
-      onLostPointerCapture={axis ? () => s.releaseAxis() : undefined}
+      onLostPointerCapture={
+        axis
+          ? () => s.releaseAxis()
+          : tsJog && s instanceof LathePendant
+            ? () => s.holdTailstock(0)
+            : undefined
+      }
       onClick={(e) => {
-        if (!axis || e.detail === 0) s.press(name)
+        if ((!axis && !(tsJog && s instanceof LathePendant)) || e.detail === 0) s.press(name)
       }}
     >
       {shifted[name] && <span className="shift-symbol">{shifted[name]}</span>}

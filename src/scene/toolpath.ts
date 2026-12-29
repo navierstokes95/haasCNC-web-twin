@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { tableCenter, tip, type MachineSpec } from '../cnc/machine'
+import { isLathe, tableCenter, tip, type MachineSpec } from '../cnc/machine'
 import type { Plan } from '../cnc/planner'
 
 export function previewLines(parent: T.Group, spec: MachineSpec) {
@@ -25,12 +25,17 @@ export function previewLines(parent: T.Group, spec: MachineSpec) {
     if (!visible || !plan || plan === previous) return
     previous = plan
     const coords: number[][] = [[], []]
+    const lathe = isLathe(spec)
     for (const b of plan.blocks)
       for (const s of b.segments) {
         if (s.kind !== 'feed' && s.kind !== 'rapid') continue
         for (const p of [s.from, s.to]) {
           const q = tip(p, s.tool, center, spec)
-          coords[Number(s.kind === 'feed')].push(q.x, q.z, -q.y)
+          if (lathe) {
+            coords[Number(s.kind === 'feed')].push(q.z, q.x, 1.5)
+          } else {
+            coords[Number(s.kind === 'feed')].push(q.x, q.z, -q.y)
+          }
         }
       }
     paths.forEach((line, i) => {

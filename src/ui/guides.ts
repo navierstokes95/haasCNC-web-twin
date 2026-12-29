@@ -206,3 +206,43 @@ export const fanucGuide: Guide = [
     ],
   ],
 ]
+export const st10Guide: Guide = [
+  [
+    'Run a lathe sample',
+    [
+      [
+        'Start',
+        'Press the play button at the bottom left or CYCLE START on the panel. The ST-10 starts powered on and homed with a Ø60 × 100 mm aluminum bar clamped in the 3-jaw chuck.',
+      ],
+      [
+        'Diameter Mode',
+        'X coordinates are programmed and displayed in Diameter (Ø mm), with X0 on the spindle centerline and Z0 at the front face of the bar stock (-Z toward the chuck).',
+      ],
+      [
+        'Canned Cycles',
+        'Supports G71/G70 OD & ID rough/finish, G72 face roughing, G74 peck drilling, G75 grooving/parting, G76 multi-pass threading, G96/G50 Constant Surface Speed, and T0101–T1212 turret indexing.',
+      ],
+      [
+        'Setup & Chuck',
+        'Open Setup in the 3D view, press Open chuck, adjust bar diameter (20–150 mm), stickout (40–220 mm) and material, then press Replace and clamp.',
+      ],
+      [
+        'Inspect',
+        'While stopped, choose Profile view (Top button) to inspect the turned diameters and lengths along Z.',
+      ],
+    ],
+  ],
+  [
+    'Turret & Jogging',
+    [
+      [
+        '12-Station Turret',
+        'T0101 OD Rough, T0202 OD Finish, T0303 OD Groove, T0404 OD Thread, T0505 Center Drill, T0606 Ø12 Drill, T0707 Ø20 Drill, T0808 Boring Bar, T1212 Parting Blade.',
+      ],
+      [
+        'Manual Jog',
+        'Press HANDLE JOG and use ±X or ±Z (Y is disabled on the 2-axis ST-10). Incremental U/W moves are supported in MDI and programs.',
+      ],
+    ],
+  ],
+]

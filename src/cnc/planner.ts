@@ -39,6 +39,10 @@ export type Segment = {
   tapping?: boolean
   // A shifted G76 tool leaves the bore without touching it.
   clear?: boolean
+  // Lathe threading pitch (mm/rev) for visual thread rendering on LatheStock.
+  threadPitch?: number
+  // Effective spindle RPM computed for G96 CSS segments.
+  rpm?: number
 }
 // A G10 value, stored when the block runs.
 export type OffsetWrite =

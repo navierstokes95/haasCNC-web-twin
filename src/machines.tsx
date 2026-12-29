@@ -1,16 +1,18 @@
 import type { ComponentType } from 'react'
 import { pad, type MachineSpec } from './cnc/machine'
 import { icutSamples, samples, type NCProgram } from './cnc/programs'
+import { st10Samples } from './cnc/lathePrograms'
 import type { Operator } from './panel/operator'
 import { Controls, KeypadView } from './panel/Controls'
 import { Pendant } from './panel/pendant'
+import { LathePendant } from './panel/lathePendant'
 import { Screen } from './panel/Screen'
 import { FanucControls, FanucKeypad } from './fanuc/FanucControls'
 import { FanucScreen } from './fanuc/FanucScreen'
 import { functionKeys } from './fanuc/keys'
 import { FanucPanel } from './fanuc/panel'
 import { programNumber } from './fanuc/planner'
-import { fanucGuide, haasGuide, type Guide } from './ui/guides'
+import { fanucGuide, haasGuide, st10Guide, type Guide } from './ui/guides'
 
 type View = ComponentType<{ s: Operator }>
 export interface Machine {
@@ -65,6 +67,20 @@ export const machines: Record<Id, Machine> = {
       const name = 'O' + pad(number, 4)
       return { name: name + '.nc', text: name + '\nG90 G21 G54\n\nM30' }
     },
+  }),
+  st10: machine<LathePendant>({
+    name: 'ST-10',
+    control: 'Haas NGC Lathe control',
+    create: () => new LathePendant(st10Samples),
+    Controls,
+    Keypad: KeypadView,
+    Screen,
+    displayKeys: ['PROGRAM', 'POSITION', 'OFFSET', 'CURRENT COMMANDS', 'GRAPHICS', 'ALARMS', 'SETTING'],
+    guide: st10Guide,
+    newProgram: () => ({
+      name: 'O01005.nc',
+      text: '%\nO01005\nG18 G21 G40 G80 G99\nG50 S2500\nG54\nT0101\nG96 S180 M03\nG00 X64.0 Z2.0\n\nM05\nM30\n%',
+    }),
   }),
 }
 export const machineOf = (s: Operator) => machines[s.spec.id]

@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import type { Operator } from '../panel/operator'
 import { createWorld, type World } from '../scene/world'
-import { clock, fmt, AXES, type Point } from '../cnc/machine'
+import { clock, fmt, AXES, isLathe, type Point } from '../cnc/machine'
 import type { View } from '../cnc/types'
 import { programTitle } from '../cnc/programs'
 
@@ -118,6 +118,7 @@ export function Scene({ s }: Props) {
       if (what === 'door') s.toggleDoor()
       else if (what === 'panel') s.open('screen')
       else if (what === 'keypad') s.open('keypad')
+      else if (what === 'chuck') s.toggleVise()
     }
     const pick = (p: Point) => measure((previous) => (previous?.length === 1 ? [previous[0], p] : [p]))
     try {
@@ -171,6 +172,7 @@ export function Scene({ s }: Props) {
     world.current?.measure(points)
   }, [points])
   const [a, b] = points ?? []
+  const lathe = isLathe(s.spec)
   return (
     <section aria-label="Machine simulator" className={'workspace view-' + s.view}>
       <div className={'world' + (points ? ' measuring' : '')} ref={host} />
@@ -192,13 +194,13 @@ export function Scene({ s }: Props) {
           {views.map(({ id, icon: Icon, name }) => (
             <button key={id} aria-pressed={s.view === id} onClick={() => s.setView(id as View)}>
               <Icon size={16} />
-              <span>{name}</span>
+              <span>{lathe && id === 'top' ? 'Profile' : name}</span>
             </button>
           ))}
         </div>
         <button
           className={'soft setup-button' + (s.viseOpen ? ' vise-open' : '')}
-          title="Change the workpiece, open or close the vise"
+          title={lathe ? 'Change bar stock, open or close the chuck' : 'Change the workpiece, open or close the vise'}
           aria-haspopup="dialog"
           onClick={() => s.open('setup')}
         >
@@ -232,10 +234,10 @@ export function Scene({ s }: Props) {
           <small>
             G{s.modal.wcs} <span>mm</span>
           </small>
-          {AXES.map((a) => (
-            <div key={a}>
-              <b className={a}>{a.toUpperCase()}</b>
-              <span>{fmt(s.work[a])}</span>
+          {(lathe ? (['x', 'z'] as const) : AXES).map((axis) => (
+            <div key={axis}>
+              <b className={axis}>{lathe && axis === 'x' ? 'XØ' : axis.toUpperCase()}</b>
+              <span>{fmt(lathe && axis === 'x' ? s.work[axis] * 2 : s.work[axis])}</span>
             </div>
           ))}
         </div>
@@ -315,7 +317,7 @@ export function Scene({ s }: Props) {
       {points && s.view === 'top' && !s.alarm && !s.emergency ? (
         <div className="probe soft" role="status">
           <div>
-            <b>From top center of stock · mm</b>
+            <b>{lathe ? 'Turned profile from bar face · mm' : 'From top center of stock · mm'}</b>
             <button aria-label="End measurement" title="End measurement" onClick={() => measure(null)}>
               <X size={16} />
             </button>
@@ -323,13 +325,17 @@ export function Scene({ s }: Props) {
           {!a && <span>Select a point on the workpiece</span>}
           {points.map((p, i) => (
             <code key={i}>
-              {i ? 'B' : 'A'} &nbsp;X {fmt(p.x, 2)} &nbsp;Y {fmt(p.y, 2)} &nbsp;Z {fmt(p.z, 2)}
+              {lathe
+                ? `${i ? 'B' : 'A'} \u00a0OD Ø${fmt(p.x, 2)} \u00a0${p.y > 0.05 ? `ID Ø${fmt(p.y, 2)} \u00a0` : ''}Z ${fmt(p.z, 2)}`
+                : `${i ? 'B' : 'A'} \u00a0X ${fmt(p.x, 2)} \u00a0Y ${fmt(p.y, 2)} \u00a0Z ${fmt(p.z, 2)}`}
             </code>
           ))}
-          {a && !b && <span>Select another point for the distance</span>}
+          {a && !b && <span>Select another point for the step distance</span>}
           {b && (
             <code className="delta">
-              XY distance {fmt(Math.hypot(a.x - b.x, a.y - b.y), 2)} &nbsp;ΔZ {fmt(b.z - a.z, 2)}
+              {lathe
+                ? `ΔØ ${fmt(b.x - a.x, 2)} mm \u00a0|ΔZ| ${fmt(Math.abs(b.z - a.z), 2)} mm`
+                : `XY distance ${fmt(Math.hypot(a.x - b.x, a.y - b.y), 2)} \u00a0ΔZ ${fmt(b.z - a.z, 2)}`}
             </code>
           )}
         </div>

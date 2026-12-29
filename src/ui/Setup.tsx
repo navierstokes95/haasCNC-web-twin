@@ -1,14 +1,56 @@
 import { useState } from 'react'
 import { Check, CircleAlert, Crosshair, LockKeyhole, LockKeyholeOpen, RotateCcw } from 'lucide-react'
-import { DEFAULT_BLANK, MATERIALS, fmt, stockOrigin, subtract, type Blank } from '../cnc/machine'
+import { defaultBlank, isLathe, MATERIALS, fmt, stockOrigin, subtract, type Blank } from '../cnc/machine'
 import { DIMENSIONS, blankError } from '../cnc/stock'
+import { LATHE_DIMENSIONS, latheBlankError } from '../cnc/latheStock'
 import type { Operator } from '../panel/operator'
 import { finishes } from '../scene/materials'
 import './setup.css'
 
 const color = (id: Blank['material']) => '#' + finishes[id].top.toString(16).padStart(6, '0')
-const dimensions = (b: Blank) => [b.width, b.depth, b.height].join(' × ') + ' mm'
+const dimensions = (b: Blank, lathe = false) =>
+  lathe ? `Ø${b.width} × ${b.depth} mm` : [b.width, b.depth, b.height].join(' × ') + ' mm'
 const fields = (b: Blank) => ({ width: String(b.width), depth: String(b.depth), height: String(b.height) })
+
+function BarDrawing({ blank }: { blank: Blank }) {
+  const d = blank.width,
+    l = blank.depth
+  const scale = Math.min(170 / l, 100 / d)
+  const w = l * scale,
+    h = d * scale
+  const x0 = (302 - w) / 2 + 12,
+    y0 = (206 - h) / 2
+  const rx = Math.max(8, h * 0.16)
+  return (
+    <svg className="blank-drawing" viewBox="0 0 302 206" role="img" aria-label={'Bar stock ' + dimensions(blank, true)}>
+      <rect x={x0 - 34} y={y0 - 16} width="34" height={h + 32} rx="4" fill="#3a4552" stroke="#1f2933" />
+      <rect x={x0 - 12} y={y0 - 6} width="12" height="10" fill="#1f2933" />
+      <rect x={x0 - 12} y={y0 + h - 4} width="12" height="10" fill="#1f2933" />
+      <path
+        d={`M${x0},${y0} H${x0 + w} A${rx},${h / 2} 0 0 1 ${x0 + w},${y0 + h} H${x0} Z`}
+        fill={color(blank.material)}
+        stroke="#24364c"
+        strokeOpacity=".5"
+      />
+      <ellipse
+        cx={x0 + w}
+        cy={y0 + h / 2}
+        rx={rx}
+        ry={h / 2}
+        fill={color(blank.material)}
+        stroke="#24364c"
+        strokeOpacity=".55"
+      />
+      <line x1={x0 - 20} y1={y0 + h / 2} x2={x0 + w + rx + 14} y2={y0 + h / 2} stroke="#ac2033" strokeDasharray="5 3" strokeWidth="1" />
+      <text x={x0 + w / 2} y={y0 + h + 22} textAnchor="middle" fontSize="12" fontWeight="650" fill="#33445a">
+        L {l} mm
+      </text>
+      <text x={x0 + w + rx + 14} y={y0 + h / 2 - 8} textAnchor="start" fontSize="12" fontWeight="650" fill="#33445a">
+        Ø{d}
+      </text>
+    </svg>
+  )
+}
 
 // A dimensioned drawing of the draft. The mounted stock is untouched until the operator confirms.
 function Drawing({ blank }: { blank: Blank }) {
@@ -89,39 +131,40 @@ function Drawing({ blank }: { blank: Blank }) {
 }
 
 export function Setup({ s }: { s: Operator }) {
+  const lathe = isLathe(s.spec)
   const mounted = s.stock.blank
   const [draft, setDraft] = useState(() => fields(mounted))
   const [material, setMaterial] = useState(mounted.material)
-  const next = {
-    width: Number(draft.width),
-    depth: Number(draft.depth),
-    height: Number(draft.height),
-    material,
-  }
-  const valid = !blankError(next)
+  const next: Blank = lathe
+    ? { width: Number(draft.width), depth: Number(draft.depth), height: Number(draft.width), material }
+    : { width: Number(draft.width), depth: Number(draft.depth), height: Number(draft.height), material }
+  const valid = !(lathe ? latheBlankError(next) : blankError(next))
   const viseBlock = s.setupBlock()
   const blocked = viseBlock || s.setupBlock(next)
-  const center = subtract(stockOrigin(next), s.offsets.work[s.modal.wcs - 54])
+  const center = subtract(stockOrigin(next, s.spec), s.offsets.work[s.modal.wcs - 54])
+  const clampWord = lathe ? 'chuck' : 'vise'
   const exchange = () => {
     if (!s.replaceStock(next)) return
     s.close()
     s.setView(
       s.view === 'top' || Math.abs(s.physical.x) > 120 || Math.abs(s.physical.y) > 100 ? 'top' : 'tool',
     )
-    s.inform(MATERIALS[material] + ' ' + dimensions(next) + ' clamped')
+    s.inform(MATERIALS[material] + ' ' + dimensions(next, lathe) + ' clamped')
   }
+  const dimFields = lathe ? LATHE_DIMENSIONS : DIMENSIONS
+  const defBlank = defaultBlank(s.spec)
   return (
     <>
       <div className="mounted">
         <div>
           <div className="mounted-title">
-            <b>Current workpiece</b>
+            <b>{lathe ? 'Current bar stock' : 'Current workpiece'}</b>
             <span className={'vise-status' + (s.viseOpen ? ' open' : '')}>
               {s.viseOpen ? 'Unclamped' : 'Clamped'}
             </span>
           </div>
           <strong>
-            {MATERIALS[mounted.material]} {dimensions(mounted)}
+            {MATERIALS[mounted.material]} {dimensions(mounted, lathe)}
           </strong>
           <span className="removed-volume">Removed volume {fmt(s.stock.removed / 1000, 2)} cm³</span>
         </div>
@@ -131,25 +174,33 @@ export function Setup({ s }: { s: Operator }) {
           onClick={() => s.toggleVise()}
         >
           {s.viseOpen ? <LockKeyhole /> : <LockKeyholeOpen />}
-          {s.viseOpen ? 'Close vise' : 'Open vise'}
+          {s.viseOpen ? `Close ${clampWord}` : `Open ${clampWord}`}
         </button>
       </div>
       <div className="setup-editor">
         <div className="blank-heading">
-          <b>New workpiece</b>
+          <b>{lathe ? 'New bar stock' : 'New workpiece'}</b>
           <button
             onClick={() => {
-              setDraft(fields(DEFAULT_BLANK))
-              setMaterial(DEFAULT_BLANK.material)
+              setDraft(fields(defBlank))
+              setMaterial(defBlank.material)
             }}
           >
             <RotateCcw size={14} /> Default stock
           </button>
         </div>
         <div className="blank-options">
-          {valid ? <Drawing blank={next} /> : <div className="blank-placeholder">Check the dimensions</div>}
+          {valid ? (
+            lathe ? (
+              <BarDrawing blank={next} />
+            ) : (
+              <Drawing blank={next} />
+            )
+          ) : (
+            <div className="blank-placeholder">Check the dimensions</div>
+          )}
           <div className="blank-fields">
-            {DIMENSIONS.map(({ key, axis, label, min, max }) => (
+            {dimFields.map(({ key, axis, label, min, max }) => (
               <label key={key}>
                 <span>
                   <b className={axis.toLowerCase()}>{axis}</b>
@@ -185,17 +236,24 @@ export function Setup({ s }: { s: Operator }) {
         <div className="stock-center">
           <div>
             <Crosshair size={15} />
-            Top center (in G{s.modal.wcs})
+            {lathe ? `Front face center (in G${s.modal.wcs})` : `Top center (in G${s.modal.wcs})`}
             <code>
               {valid
-                ? 'X ' +
-                  fmt(center.x) +
-                  ' \u00a0Y ' +
-                  fmt(center.y) +
-                  ' \u00a0Z ' +
-                  (center.z >= 0.0005 ? '+' : '') +
-                  fmt(center.z) +
-                  ' mm'
+                ? lathe
+                  ? 'X Ø' +
+                    fmt(center.x * 2) +
+                    ' \u00a0Z ' +
+                    (center.z >= 0.0005 ? '+' : '') +
+                    fmt(center.z) +
+                    ' mm'
+                  : 'X ' +
+                    fmt(center.x) +
+                    ' \u00a0Y ' +
+                    fmt(center.y) +
+                    ' \u00a0Z ' +
+                    (center.z >= 0.0005 ? '+' : '') +
+                    fmt(center.z) +
+                    ' mm'
                 : '—'}
             </code>
           </div>
@@ -210,9 +268,9 @@ export function Setup({ s }: { s: Operator }) {
               {blocked}
             </>
           ) : s.viseOpen ? (
-            'To keep the current part, press Close vise.'
+            `To keep the current part, press Close ${clampWord}.`
           ) : (
-            'Open the vise to replace the workpiece.'
+            `Open the ${clampWord} to replace the workpiece.`
           )}
           {s.stock.removed > 0 && <strong>Replacing it clears the cuts.</strong>}
         </div>

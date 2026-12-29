@@ -1,10 +1,10 @@
 import * as T from 'three'
 import type { Controller } from '../cnc/controller'
-import { clamp, VISE } from '../cnc/machine'
+import { clamp, isLathe, VISE } from '../cnc/machine'
 import { finishes } from './materials'
 import { metal } from './parts'
 
-// Visual chips only. Geometry removal and volume measurements live in Stock.
+// Visual chips only. Geometry removal and volume measurements live in Stock / LatheStock.
 export function chips(parent: T.Group) {
   const capacity = 120
   const strip = new T.TorusGeometry(0.84, 0.22, 4, 8, Math.PI * 1.44)
@@ -17,6 +17,7 @@ export function chips(parent: T.Group) {
     y: 0,
     z: 0,
     x0: 0,
+    y0: 0,
     z0: 0,
     dx: 0,
     dy: 0,
@@ -30,6 +31,7 @@ export function chips(parent: T.Group) {
     seen = 0,
     generation = -1
   return (s: Controller, dt: number) => {
+    const lathe = isLathe(s.spec)
     if (generation !== s.stock.generation) {
       generation = s.stock.generation
       batch.material.color.setHex(finishes[s.stock.blank.material].chip)
@@ -44,16 +46,27 @@ export function chips(parent: T.Group) {
         const chip = particles[next]
         next = (next + 1) % capacity
         const a = next * 2.4
-        const r = s.spec.tools[s.modal.tool - 1].diameter * 0.5
-        chip.x0 = chip.x = p.x + Math.cos(a) * r
-        chip.y = s.stock.top + 0.2
-        chip.z0 = chip.z = -p.y + Math.sin(a) * r
-        chip.dx = 115 * Math.cos(a + 0.4) * s.modal.spindle
-        chip.dy = 325 + 94 * Math.cos(a * 4)
-        chip.dz = 130 * Math.sin(a + 0.4) * s.modal.spindle
+        if (lathe) {
+          // Spawn at active insert tip in st10Chuck slide space: x = axial from chuck, y = radial, z = 0
+          chip.x0 = chip.x = s.stock.blank.depth + p.z + Math.cos(a) * 1.5
+          chip.y0 = chip.y = p.x + 0.5
+          chip.z0 = chip.z = Math.sin(a) * 1.5
+          const dir = s.modal.spindle || 1
+          chip.dx = 75 * Math.cos(a * 1.7)
+          chip.dy = 165 + 75 * Math.sin(a * 3.1)
+          chip.dz = dir * (210 + 90 * Math.cos(a * 2.3))
+        } else {
+          const r = s.spec.tools[s.modal.tool - 1].diameter * 0.5
+          chip.x0 = chip.x = p.x + Math.cos(a) * r
+          chip.y0 = chip.y = s.stock.top + 0.2
+          chip.z0 = chip.z = -p.y + Math.sin(a) * r
+          chip.dx = 115 * Math.cos(a + 0.4) * s.modal.spindle
+          chip.dy = 325 + 94 * Math.cos(a * 4)
+          chip.dz = 130 * Math.sin(a + 0.4) * s.modal.spindle
+        }
         chip.age = -(next % 5) * 0.012
         chip.spin = next * 9.87
-        chip.size = 1 + Math.sin(a * 23) * 0.38
+        chip.size = (lathe ? 1.25 : 1) + Math.sin(a * 23) * 0.38
       }
     }
     let count = 0
@@ -61,16 +74,27 @@ export function chips(parent: T.Group) {
       if (chip.age > 2) continue
       if (s.powered && !s.emergency) {
         chip.age = chip.age <= 0 ? -chip.age + 0.002 : chip.age + dt
-        const time = Math.min(chip.age, 0.125)
-        const x = chip.x0 + chip.dx * time,
-          z = chip.z0 + chip.dz * time
-        const sample = s.stock.sample(x, -z)
-        const floor = sample ? s.stock.top + sample.z : VISE.bed
-        if (chip.y > floor + 0.09) {
-          chip.x = x
-          chip.z = z
-          chip.y = Math.max(floor, s.stock.top + 0.2 + chip.dy * time - 4905 * time * time)
-          chip.spin += time * 4.1
+        if (lathe) {
+          const time = Math.min(chip.age, 0.32)
+          const floor = -330
+          if (chip.y > floor + 0.2) {
+            chip.x = chip.x0 + chip.dx * time
+            chip.z = chip.z0 + chip.dz * time
+            chip.y = Math.max(floor, chip.y0 + chip.dy * time - 3600 * time * time)
+            chip.spin += time * 5.2
+          }
+        } else {
+          const time = Math.min(chip.age, 0.125)
+          const x = chip.x0 + chip.dx * time,
+            z = chip.z0 + chip.dz * time
+          const sample = s.stock.sample(x, -z)
+          const floor = sample ? s.stock.top + sample.z : VISE.bed
+          if (chip.y > floor + 0.09) {
+            chip.x = x
+            chip.z = z
+            chip.y = Math.max(floor, s.stock.top + 0.2 + chip.dy * time - 4905 * time * time)
+            chip.spin += time * 4.1
+          }
         }
       }
       obj.position.set(chip.x, chip.y + 0.4, chip.z)

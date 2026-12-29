@@ -1,6 +1,6 @@
 import type { Controller } from '../cnc/controller'
 import { activeCodes } from '../cnc/planner'
-import { AXES, clock, fmt, pad } from '../cnc/machine'
+import { AXES, clock, fmt, isLathe, pad } from '../cnc/machine'
 import {
   cursorKeys,
   displayKeys,
@@ -30,6 +30,7 @@ export type MachineState = Controller & {
 // screen. Cache line splitting for long files and skip redraws when hidden.
 export function cabinetMonitor() {
   const map = canvasMap(640, 460, () => {})
+  if (!map.image) return { map, update: (_s: MachineState) => {} }
   const c = (map.image as HTMLCanvasElement).getContext('2d')!
   let lastKey = '',
     source = '',
@@ -67,6 +68,8 @@ export function cabinetMonitor() {
       p.y,
       p.z,
       s.doorOpen,
+      s.viseOpen,
+      s.tailstock,
       s.parts,
       s.message,
       Math.floor(s.elapsed),
@@ -94,15 +97,16 @@ export function cabinetMonitor() {
     bar('Active Codes', 266, 33, 170)
     bar('Tool', 440, 33, 111)
     bar('Coolant', 555, 33, 81)
+    const lathe = isLathe(s.spec)
     activeCodes(s.modal)
       .slice(0, 10)
       .forEach((code, i) => text(code, 274, 80 + 20 * i, 17))
-    text('T' + pad(s.modal.tool), 450, 82, 22)
-    text('H' + pad(s.modal.h), 450, 108)
+    text(lathe ? 'T' + pad(s.modal.tool) + pad(s.modal.h) : 'T' + pad(s.modal.tool), 446, 82, lathe ? 20 : 22)
+    text(lathe ? (s.modal.css ? 'G96 CSS' : 'G97 RPM') : 'H' + pad(s.modal.h), 450, 108)
     const t = s.spec.tools[s.modal.tool - 1]
     if (t) {
       text(t.kind, 450, 138, 16, '#1c283e', 94)
-      text('Ø ' + t.diameter, 450, 165)
+      text(lathe && t.noseRadius ? 'R ' + t.noseRadius : 'Ø ' + t.diameter, 450, 165)
     }
     text(s.modal.coolant ? 'ON' : 'OFF', 579, 83)
     rect('#fff', 577, 110, 38, 153)
@@ -113,11 +117,14 @@ export function cabinetMonitor() {
     text(s.rpm + ' RPM', 16, 339, 20)
     text(fmt(s.feed, 1) + ' mm/min', 16, 363, 17)
     text('F ' + s.feedOverride + '%  S ' + s.spindleOverride + '%', 16, 389, 17)
-    AXES.forEach((a, i) => {
-      text(a.toUpperCase() + ' ' + fmt(p[a]).padStart(9), 222, 338 + i * 25, 21)
-      rect('#52ba62', 370, 327 + i * 25, 72, 8)
-      rect('#ffcc41', 420, 327 + i * 25, 15, 8)
-      rect('#d64e43', 435, 327 + i * 25, 8, 8)
+    const monAxes = lathe ? (['x', 'z'] as const) : AXES
+    monAxes.forEach((a, i) => {
+      const label = lathe && a === 'x' ? 'XØ' : a.toUpperCase() + ' '
+      const val = lathe && a === 'x' ? p[a] * 2 : p[a]
+      text(label + fmt(val).padStart(9), 222, 338 + i * 28, 21)
+      rect('#52ba62', 370, 327 + i * 28, 72, 8)
+      rect('#ffcc41', 420, 327 + i * 28, 15, 8)
+      rect('#d64e43', 435, 327 + i * 28, 8, 8)
     })
     text(clock(s.elapsed), 477, 341, 20)
     text('Parts  ' + s.parts, 477, 370)

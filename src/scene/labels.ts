@@ -1,7 +1,7 @@
 import { canvasMap } from './parts'
 
 // Generic equipment markings for the enclosure and the simulated pendant.
-export function machinePlate(text: 'VMC' | 'CNC') {
+export function machinePlate(text: 'VMC' | 'CNC' | 'ST-10') {
   return canvasMap(512, 288, (c) => {
     c.fillStyle = '#172e44'
     c.fillRect(0, 0, 512, 288)
@@ -10,10 +10,39 @@ export function machinePlate(text: 'VMC' | 'CNC') {
     c.strokeRect(8, 8, 496, 272)
     c.fillStyle = '#f5f9fd'
     c.textAlign = 'center'
-    c.font = 'bold 160px Arial, sans-serif'
-    c.fillText(text, 256, 184)
-    c.fillStyle = '#59d6d0'
+    c.font = text === 'ST-10' ? '900 132px Arial, sans-serif' : 'bold 160px Arial, sans-serif'
+    c.fillText(text, 256, 180)
+    c.fillStyle = text === 'ST-10' ? '#db202c' : '#59d6d0'
     c.fillRect(92, 222, 328, 13)
+  })
+}
+
+export function latheSpecLabel() {
+  return canvasMap(256, 384, (c) => {
+    c.fillStyle = 'white'
+    c.fillRect(0, 0, 256, 384)
+    c.lineWidth = 4
+    c.strokeRect(2, 2, 252, 380)
+    c.fillStyle = '#1a1d20'
+    c.fillRect(0, 0, 256, 46)
+    c.fillStyle = 'white'
+    c.font = '900 25px sans-serif'
+    c.fillText('2-AXIS LATHE', 32, 33)
+    c.strokeStyle = '#222'
+    c.lineWidth = 3.5
+    // Chuck + stepped turned shaft diagram
+    c.strokeRect(28, 76, 34, 102)
+    c.strokeRect(62, 96, 70, 62)
+    c.strokeRect(132, 108, 56, 38)
+    c.beginPath()
+    c.moveTo(188, 127)
+    c.lineTo(222, 112)
+    c.lineTo(222, 142)
+    c.closePath()
+    c.stroke()
+    c.fillStyle = '#222'
+    c.fillRect(8, 209, 240, 5)
+    for (let i = 0; i < 12; i++) c.fillRect(12, 225 + 12 * i, 120 + Math.sin(i * 1.4) * 55 + 45, 5)
   })
 }
 

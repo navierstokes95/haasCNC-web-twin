@@ -1,10 +1,12 @@
 import {
   AXES,
   clamp,
-  DEFAULT_BLANK,
+  defaultBlank,
   defaultPosition,
   initialModal,
   initialOffsets,
+  isLathe,
+  pad,
   point,
   subtract,
   tip,
@@ -19,6 +21,7 @@ import {
 } from './machine'
 import { planProgram, ProgramError, type OffsetWrite, type Plan, type Segment } from './planner'
 import { blankError, setupCollision, Stock } from './stock'
+import { latheBlankError, latheSetupCollision, LatheStock } from './latheStock'
 import type { Mode, Status, Handle, Display } from './types'
 
 const HOLD = {
@@ -50,10 +53,10 @@ export class Controller {
   homed = true
   doorOpen = false
   door = 0
-  modal = initialModal()
+  modal: Modal
   machine: Point
   offsets: Offsets
-  stock: Stock
+  stock: Stock | LatheStock
   viseOpen = false
   operatorZero: Point
   axis: Axis = 'x'
@@ -70,6 +73,11 @@ export class Controller {
   optionalStop = false
   speed = 1
   auger = 0
+  // Hydraulic tailstock position on ST-10: 0 = retracted right, 1 = engaged on bar center.
+  tailstock = 0
+  tailstockTarget: number | null = null
+  tsDir = 0
+  tsRapid = false
   light = true
   autoCamera = true
   elapsed = 0
@@ -102,10 +110,13 @@ export class Controller {
   private lastTickUpdate = 0
 
   constructor(readonly spec: MachineSpec = VF2) {
+    this.modal = initialModal(spec)
     this.machine = defaultPosition(spec)
     this.operatorZero = { ...this.machine }
     this.offsets = initialOffsets(spec)
-    this.stock = new Stock(DEFAULT_BLANK, 0, spec)
+    this.stock = isLathe(spec)
+      ? new LatheStock(defaultBlank(spec), 0, spec)
+      : new Stock(defaultBlank(spec), 0, spec)
   }
 
   snapshot = () => this.version
@@ -159,9 +170,9 @@ export class Controller {
     return this.alarmLine ?? this.block?.line ?? 0
   }
   get rpm() {
-    return this.modal.spindle
-      ? Math.min(this.spec.maxRpm, Math.round((this.modal.rpm * this.spindleOverride) / 100))
-      : 0
+    if (!this.modal.spindle) return 0
+    const base = this.running && this.segment?.rpm ? this.segment.rpm : this.modal.rpm
+    return Math.min(this.spec.maxRpm, Math.round((base * this.spindleOverride) / 100))
   }
   get feed() {
     if (this.jogDir) return this.jogFeed
@@ -179,7 +190,7 @@ export class Controller {
     return this.spec.jogFeeds[this.step]
   }
   get work() {
-    return subtract(this.commanded, workOrigin(this.offsets, this.modal))
+    return subtract(this.commanded, workOrigin(this.offsets, this.modal, this.spec))
   }
   get physical() {
     return tip(this.machine, this.modal.tool, this.stock.origin, this.spec)
@@ -206,7 +217,7 @@ export class Controller {
       if (this.segment?.kind === 'atc') return 'Tool change'
     }
     if (this.jogDir) return 'Jogging'
-    if (!this.active && this.ok && this.viseOpen) return 'Vise open'
+    if (!this.active && this.ok && this.viseOpen) return isLathe(this.spec) ? 'Chuck open' : 'Vise open'
     if (!this.active && this.ok && this.doorOpen) return 'Door open'
     if (!this.active && this.ok && this.modal.spindle) return 'Spindle on'
     return STATUS[this.status]
@@ -217,7 +228,8 @@ export class Controller {
     if (this.alarm) return this.alarm
     if (this.notice) return this.notice
     if (this.status === 'hold') return this.holdReason
-    if (this.viseOpen && !this.active) return 'Close the vise in Setup'
+    if (this.viseOpen && !this.active)
+      return isLathe(this.spec) ? 'Close the chuck in Setup' : 'Close the vise in Setup'
     if (this.status === 'unhomed') return 'Press POWER UP to home'
     return ''
   }
@@ -231,6 +243,7 @@ export class Controller {
     this.modal.spindle = 0
     this.modal.coolant = false
     this.auger = 0
+    this.tsDir = 0
     this.stock.cutting = false
     this.jogDir = 0
     this.doorSpindle = null
@@ -265,7 +278,7 @@ export class Controller {
   }
   protected resetModal() {
     this.modal = {
-      ...initialModal(),
+      ...initialModal(this.spec),
       tool: this.modal.tool,
       h: this.modal.h,
       selected: this.modal.selected,
@@ -297,15 +310,18 @@ export class Controller {
     if (this.jogDir) return 'Stop jogging first.'
     if (this.modal.spindle || this.modal.coolant || this.auger)
       return 'Stop the spindle, coolant and chip conveyor.'
-    const error = blankError(blank)
+    const lathe = isLathe(this.spec)
+    const error = lathe ? latheBlankError(blank) : blankError(blank)
     if (error) return error
-    const collision = setupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
+    const collision = lathe
+      ? latheSetupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
+      : setupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
     if (!collision) return ''
-    const close = this.viseOpen ? 'Clamp with Close vise first. ' : ''
+    const close = this.viseOpen ? (lathe ? 'Clamp with Close chuck first. ' : 'Clamp with Close vise first. ') : ''
     return collision + close + (this.homed ? this.raiseHint : 'Home the machine with POWER UP.')
   }
-  protected get raiseHint() {
-    return 'Raise the tool with +Z in HANDLE JOG.'
+  protected get raiseHint(): string {
+    return isLathe(this.spec) ? 'Retract the turret with +X or +Z in HANDLE JOG.' : 'Raise the tool with +Z in HANDLE JOG.'
   }
   toggleVise() {
     const reason = this.setupBlock()
@@ -318,8 +334,10 @@ export class Controller {
   replaceStock(blank: Blank) {
     const reason = this.setupBlock(blank)
     if (reason) return this.inform(reason)
-    if (!this.viseOpen) return this.inform('Open the vise first')
-    this.stock = new Stock(blank, this.stock.generation + 1, this.spec)
+    if (!this.viseOpen) return this.inform(isLathe(this.spec) ? 'Open the chuck first' : 'Open the vise first')
+    this.stock = isLathe(this.spec)
+      ? new LatheStock(blank, this.stock.generation + 1, this.spec)
+      : new Stock(blank, this.stock.generation + 1, this.spec)
     this.viseOpen = false
     this.clearRun()
     this.elapsed = 0
@@ -330,7 +348,7 @@ export class Controller {
   // Explicit simulator action, separate from the pendant RESET key. It must
   // not bypass the E-stop, a powered-off controller or a suspended program.
   protected powerOnModal() {
-    return initialModal()
+    return initialModal(this.spec)
   }
   protected restoreSetup() {
     if (this.active || this.emergency || !this.powered) return false
@@ -341,11 +359,16 @@ export class Controller {
     this.machine = defaultPosition(this.spec)
     this.operatorZero = { ...this.machine }
     this.offsets = initialOffsets(this.spec)
-    this.stock = new Stock(DEFAULT_BLANK, this.stock.generation + 1, this.spec)
+    this.stock = isLathe(this.spec)
+      ? new LatheStock(defaultBlank(this.spec), this.stock.generation + 1, this.spec)
+      : new Stock(defaultBlank(this.spec), this.stock.generation + 1, this.spec)
     this.viseOpen = false
     this.singleBlock = this.blockDelete = this.optionalStop = false
     this.doorOpen = false
     this.door = this.wheel = 0
+    this.tailstock = this.tsDir = 0
+    this.tailstockTarget = null
+    this.tsRapid = false
     this.step = 2
     this.axis = 'x'
     this.parts = this.lastTime = 0
@@ -354,6 +377,7 @@ export class Controller {
   }
   power(on: boolean) {
     if (on === this.powered) return
+    this.tailstockTarget = null
     this.stopOutputs()
     this.clearRun()
     this.homed = false
@@ -367,6 +391,7 @@ export class Controller {
   }
   eStop(pressed = true) {
     if (pressed === this.emergency) return
+    this.tailstockTarget = null
     this.stopOutputs()
     this.clearRun()
     this.emergency = pressed
@@ -409,7 +434,8 @@ export class Controller {
   }
   protected canMove(graphics = false, home = false) {
     if (!this.powered || this.emergency || this.alarm) return false
-    if (!graphics && this.viseOpen) return this.inform('Close the vise in Setup')
+    if (!graphics && this.viseOpen)
+      return this.inform(isLathe(this.spec) ? 'Close the chuck in Setup' : 'Close the vise in Setup')
     if (!home && !this.homed) return this.inform('Home the machine with POWER UP')
     if (!graphics && (this.doorOpen || this.door > 0)) return this.inform('Close the door')
     return true
@@ -467,18 +493,23 @@ export class Controller {
     this.returnHomed = !axis || this.homed
     this.mode = initialize ? 'MEM' : 'ZERO'
     this.display = 'position'
-    const source = axis
-      ? 'G90 G80 G00 G53 ' + axis.toUpperCase() + '0.'
-      : 'G90 G80 G53 G00 Z0.\nG53 G00 X0. Y0.'
+    const source = isLathe(this.spec)
+      ? axis
+        ? 'G53 G00 ' + (axis === 'y' ? 'X' : axis.toUpperCase()) + '0.'
+        : 'G53 G00 X0.\nG53 G00 Z0.'
+      : axis
+        ? 'G90 G80 G00 G53 ' + axis.toUpperCase() + '0.'
+        : 'G90 G80 G53 G00 Z0.\nG53 G00 X0. Y0.'
     return this.begin(this.manualPlan(source), 'home')
   }
   changeTool(index: number) {
     if (this.active || !this.canMove()) return false
     if (index < 1 || index > this.spec.pockets || !Number.isInteger(index))
       return this.inform('Select T1 to T' + this.spec.pockets)
-    if (index === this.modal.tool) return this.inform('T' + index + ' is already in the spindle')
+    if (index === this.modal.tool) return this.inform('T' + index + ' is already active')
     this.stopOutputs()
-    return this.begin(this.manualPlan('T' + index + ' M06'), 'atc')
+    const cmd = isLathe(this.spec) ? 'T' + pad(index) + pad(index) : 'T' + index + ' M06'
+    return this.begin(this.manualPlan(cmd), 'atc')
   }
   manualSpindle(direction: Modal['spindle'], rpm = this.modal.rpm || 1000) {
     if (this.active) return this.inform('Press RESET to end the program first')
@@ -541,12 +572,19 @@ export class Controller {
       this.machine = { ...to }
       return true
     }
-    const result = this.stock.sweep(
-      this.physical,
-      tip(to, this.modal.tool, this.stock.origin, this.spec),
-      this.modal.tool,
-      feed && !!this.rpm,
-    )
+    const fromTip = this.physical
+    const toTip = tip(to, this.modal.tool, this.stock.origin, this.spec)
+    const result =
+      this.stock instanceof LatheStock
+        ? this.stock.sweep(
+            fromTip,
+            toTip,
+            this.modal.tool,
+            feed && !!this.rpm,
+            this.segment?.threadPitch ?? 0,
+            this.tailstock > 0.85,
+          )
+        : this.stock.sweep(fromTip, toTip, this.modal.tool, feed && !!this.rpm)
     if (result) {
       for (const a of AXES) this.machine[a] += (to[a] - this.machine[a]) * result.at
       return this.fault(
@@ -564,6 +602,10 @@ export class Controller {
       const toolChange = b.segments.some((s) => s.kind === 'atc')
       const { tool, h } = this.modal
       if (b.m === 6 || b.m === 8 || b.m === 9) this.coolantOverride = null
+      if (b.m === 10) this.viseOpen = false
+      if (b.m === 11) this.viseOpen = true
+      if (b.m === 21) this.tailstockTarget = 1
+      if (b.m === 22) this.tailstockTarget = 0
       this.modal = { ...b.modal, coolant: this.coolantOverride ?? b.modal.coolant }
       if (toolChange) Object.assign(this.modal, { tool, h })
       if (b.writes) this.writeOffsets(b.writes)
@@ -679,6 +721,19 @@ export class Controller {
     }
     if (this.door !== Number(this.doorOpen)) {
       this.door = clamp(this.door + (this.doorOpen ? 1 : -1) * seconds * 1.65, 0, 1)
+      dirty = true
+    }
+    if (this.tsDir || this.tailstockTarget !== null) {
+      const rate = (this.tsRapid || this.tailstockTarget !== null ? 1.1 : 0.42) * seconds
+      if (this.tailstockTarget !== null) {
+        const diff = this.tailstockTarget - this.tailstock
+        if (Math.abs(diff) <= rate) {
+          this.tailstock = this.tailstockTarget
+          this.tailstockTarget = null
+        } else this.tailstock += Math.sign(diff) * rate
+      } else {
+        this.tailstock = clamp(this.tailstock + this.tsDir * rate, 0, 1)
+      }
       dirty = true
     }
     if (this.jogDir) {

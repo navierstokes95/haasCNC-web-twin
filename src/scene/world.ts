@@ -5,7 +5,8 @@ import { studio } from './studio'
 import { previewLines } from './toolpath'
 import { chips } from './chips'
 import { group, ring } from './parts'
-import { clamp, type Point } from '../cnc/machine'
+import { CHUCK, clamp, isLathe, type Point } from '../cnc/machine'
+import { CHUCK_FACE_X } from './st10/chuck'
 import type { MachineState } from './monitor'
 import type { View } from '../cnc/types'
 import type { Plan } from '../cnc/planner'
@@ -94,6 +95,7 @@ export function createWorld(
       s.modal.spindle,
       s.modal.coolant,
       s.auger,
+      s.tailstock,
       s.door,
       s.powered,
       s.emergency,
@@ -144,6 +146,7 @@ export function createWorld(
   let lastIdle = 0
   const lastWork = new T.Vector3()
 
+  const lathe = isLathe(s.spec)
   function preset() {
     const p = s.physical
     const stockY = s.spec.tableHeight + s.stock.top
@@ -161,15 +164,29 @@ export function createWorld(
       v = model.inside.height
       h = model.inside.width
     } else if (view === 'tool') {
-      offset.set(0.4, 0.51, 1)
-      target.set(-p.x * 0.57, stockY + 23, p.y * 0.57)
-      v = Math.max(240, 160 + s.stock.blank.height + (s.stock.blank.depth - 100) / 2)
-      h = Math.max(322, s.stock.blank.width + 135)
+      if (lathe) {
+        offset.set(0.32, 0.28, 1)
+        target.set(CHUCK_FACE_X + s.stock.blank.depth * 0.55, CHUCK.spindleHeight + 18, 0)
+        v = Math.max(190, s.stock.blank.width * 2.4)
+        h = Math.max(280, s.stock.blank.depth + 160)
+      } else {
+        offset.set(0.4, 0.51, 1)
+        target.set(-p.x * 0.57, stockY + 23, p.y * 0.57)
+        v = Math.max(240, 160 + s.stock.blank.height + (s.stock.blank.depth - 100) / 2)
+        h = Math.max(322, s.stock.blank.width + 135)
+      }
     } else {
-      offset.set(0, 1, 0.00001)
-      target.set(-p.x, stockY, p.y)
-      v = Math.max(186, s.stock.blank.depth + 86)
-      h = Math.max(269, s.stock.blank.width + 96)
+      if (lathe) {
+        offset.set(0, 0.0001, 1)
+        target.set(CHUCK_FACE_X + s.stock.blank.depth * 0.5, CHUCK.spindleHeight, 0)
+        v = Math.max(130, s.stock.blank.width * 1.9)
+        h = Math.max(200, s.stock.blank.depth + 90)
+      } else {
+        offset.set(0, 1, 0.00001)
+        target.set(-p.x, stockY, p.y)
+        v = Math.max(186, s.stock.blank.depth + 86)
+        h = Math.max(269, s.stock.blank.width + 96)
+      }
     }
     const margin = height < 420 ? 0.82 : 0.84
     const size = Math.max(v / margin, h / (camera.aspect * 0.936))
@@ -219,7 +236,10 @@ export function createWorld(
   function projectPins() {
     if (!points?.length) return
     for (const [i, p] of points.entries()) {
-      const v = work.slide.localToWorld(new T.Vector3(p.x, s.stock.top + p.z, -p.y)).project(camera)
+      const localPt = lathe
+        ? new T.Vector3(s.stock.blank.depth + p.z, p.x * 0.5, 0)
+        : new T.Vector3(p.x, s.stock.top + p.z, -p.y)
+      const v = work.slide.localToWorld(localPt).project(camera)
       const x = ((v.x + 1) * width) / 2,
         y = ((1 - v.y) * height) / 2
       pins[i].setAttribute('transform', 'translate(' + x + ' ' + y + ')')
@@ -242,7 +262,9 @@ export function createWorld(
       const p = hit.intersectObject(work.surface)[0]?.point
       if (p) {
         const local = work.slide.worldToLocal(p)
-        const value = s.stock.sample(local.x, -local.z)
+        const value = lathe
+          ? s.stock.sample(local.x - s.stock.blank.depth, Math.hypot(local.y, local.z))
+          : s.stock.sample(local.x, -local.z)
         if (value) onProbe(value)
       }
       return
@@ -277,7 +299,7 @@ export function createWorld(
       snapView(t)
       dirty = true
       if (t >= 1) transition = 0
-    } else if (view === 'top' || view === 'tool') {
+    } else if (!lathe && (view === 'top' || view === 'tool')) {
       const p = s.physical,
         k = view === 'top' ? 1 : 0.57
       const move = new T.Vector3((lastWork.x - p.x) * k, 0, (p.y - lastWork.z) * k)
@@ -301,7 +323,7 @@ export function createWorld(
     camera.updateProjectionMatrix()
     orientation()
     for (const l of studioScene.lights) l.visible = s.light && s.powered
-    indicator.visible = view === 'top' && !points && !s.toolChange && !!s.modal.tool
+    indicator.visible = !lathe && view === 'top' && !points && !s.toolChange && !!s.modal.tool
     indicator.position.y = s.spec.tableHeight + s.stock.top + 1
     indicator.scale.setScalar((s.spec.tools[s.modal.tool - 1]?.diameter ?? 12) * 0.5)
     outer.update(s)

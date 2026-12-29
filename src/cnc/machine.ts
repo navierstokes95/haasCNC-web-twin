@@ -13,19 +13,37 @@ export function clock(seconds: number) {
     .map((v) => pad(v))
     .join(':')
 }
+export type ToolKind =
+  | 'End Mill'
+  | 'Drill'
+  | 'Ball Mill'
+  | 'Tap'
+  | 'OD Turn'
+  | 'OD Finish'
+  | 'Groove'
+  | 'Thread'
+  | 'Bore'
+  | 'Part'
+  | 'Center Drill'
+
 export type Tool = {
-  kind: 'End Mill' | 'Drill' | 'Ball Mill' | 'Tap'
+  kind: ToolKind
   length: number
   diameter: number
   flutes: number
   pitch?: number
+  // Lathe insert geometry (mm)
+  noseRadius?: number
+  width?: number
+  tipDir?: number
 }
 export interface MachineSpec {
-  readonly id: 'vf2' | 'icut4000'
+  readonly id: 'vf2' | 'icut4000' | 'st10'
+  readonly kind?: 'mill' | 'lathe'
   readonly name: string
   readonly travel: Point
   readonly table: { width: number; depth: number; slots: number; pitch: number; slot: number }
-  // Spindle nose above the table with Z at machine zero.
+  // Spindle nose above the table with Z at machine zero (or chuck face Z on lathe).
   readonly maxNose: number
   readonly maxRpm: number
   readonly rapid: number
@@ -122,6 +140,52 @@ export const ICUT4000: MachineSpec = {
   steps: [0.001, 0.01, 0.1],
   jogFeeds: [2000, 2000, 2000],
 }
+
+// Haas ST-10 2-axis slant-bed CNC turning center (6.5" hydraulic chuck, 12-station BOT turret).
+// Machine X0 is at top of cross-slide travel; spindle centerline is at X = -170 mm.
+// Machine Z0 is at rightmost end near tailstock; chuck jaw face is at Z = -310 mm.
+export const CHUCK = {
+  centerX: -170,
+  faceZ: -310,
+  outerRadius: 84,
+  jawRadius: 92,
+  jawDepth: 48,
+  spindleHeight: 1060,
+}
+
+export const ST10: MachineSpec = {
+  id: 'st10',
+  kind: 'lathe',
+  name: 'ST-10',
+  travel: point(200, 0, 406),
+  table: { width: 165, depth: 406, slots: 3, pitch: 120, slot: 14 },
+  maxNose: 310,
+  maxRpm: 6000,
+  rapid: 24000,
+  maxFeed: 15000,
+  pockets: 12,
+  tableHeight: CHUCK.spindleHeight,
+  atcSeconds: 1.0,
+  tools: [
+    { kind: 'OD Turn', diameter: 12, length: 0, flutes: 1, noseRadius: 0.8, tipDir: 3 },
+    { kind: 'OD Finish', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 3 },
+    { kind: 'Groove', diameter: 3, length: 0, flutes: 1, noseRadius: 0.2, width: 3.0, tipDir: 3 },
+    { kind: 'Thread', diameter: 2.5, length: 0, flutes: 1, noseRadius: 0.15, tipDir: 3 },
+    { kind: 'Center Drill', diameter: 5, length: 0, flutes: 2, noseRadius: 0.2, tipDir: 7 },
+    { kind: 'Drill', diameter: 12, length: 0, flutes: 2, noseRadius: 0, tipDir: 7 },
+    { kind: 'Drill', diameter: 20, length: 0, flutes: 2, noseRadius: 0, tipDir: 7 },
+    { kind: 'Bore', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 2 },
+    { kind: 'Groove', diameter: 2.5, length: 0, flutes: 1, noseRadius: 0.2, width: 2.5, tipDir: 2 },
+    { kind: 'Thread', diameter: 2, length: 0, flutes: 1, noseRadius: 0.15, tipDir: 2 },
+    { kind: 'OD Finish', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 3 },
+    { kind: 'Part', diameter: 3, length: 0, flutes: 1, noseRadius: 0.15, width: 3.0, tipDir: 3 },
+  ],
+  steps: STEPS,
+  jogFeeds: [2.54, 25.4, 254, 2540],
+}
+
+export const isLathe = (spec: MachineSpec) => spec.kind === 'lathe'
+
 // The simulated centering vise and parallels stay on the table. Only the
 // original blank defines the initial WCS registers.
 export const VISE = { bed: 112, grip: 18, jawWidth: 189, jawDepth: 85, gap: 10 }
@@ -133,14 +197,20 @@ export type Blank = Readonly<{
   material: keyof typeof MATERIALS
 }>
 export const DEFAULT_BLANK: Blank = { width: 160, depth: 100, height: 32, material: 'aluminum' }
-export const tableCenter = (spec: MachineSpec) => point(-spec.travel.x / 2, -spec.travel.y / 2, -spec.maxNose)
+// For lathe bar stock: width = OD diameter (mm), depth = stickout length from chuck jaws (mm), height = width.
+export const DEFAULT_BAR_BLANK: Blank = { width: 60, depth: 100, height: 60, material: 'aluminum' }
+export const defaultBlank = (spec: MachineSpec): Blank => (isLathe(spec) ? DEFAULT_BAR_BLANK : DEFAULT_BLANK)
+export const tableCenter = (spec: MachineSpec) =>
+  isLathe(spec) ? point(CHUCK.centerX, 0, CHUCK.faceZ) : point(-spec.travel.x / 2, -spec.travel.y / 2, -spec.maxNose)
 export function stockOrigin(blank: Blank, spec: MachineSpec = VF2) {
   const center = tableCenter(spec)
+  if (isLathe(spec)) return point(center.x, 0, center.z + blank.depth)
   return { ...center, z: center.z + VISE.bed + blank.height }
 }
 // Tip of the first 100 mm tool, 70 mm above the center of the default blank.
 export function defaultPosition(spec: MachineSpec) {
-  const origin = stockOrigin(DEFAULT_BLANK, spec)
+  const origin = stockOrigin(defaultBlank(spec), spec)
+  if (isLathe(spec)) return point(origin.x + 70, 0, origin.z + 60)
   return { ...origin, z: origin.z + 100 + 70 }
 }
 export const ORIGIN = stockOrigin(DEFAULT_BLANK)
@@ -150,10 +220,15 @@ export type ToolOffset = { length: number; wear: number; diameter: number; diaWe
 // FANUC adds the external work zero (EXT) and G54.1 P1-P48 after G54-G59.
 export type Offsets = { work: Point[]; tools: ToolOffset[]; ext?: Point }
 export function initialOffsets(spec: MachineSpec = VF2): Offsets {
-  const origin = stockOrigin(DEFAULT_BLANK, spec)
+  const origin = stockOrigin(defaultBlank(spec), spec)
   return {
     work: Array.from({ length: 6 }, () => ({ ...origin })),
-    tools: spec.tools.map(({ length, diameter }) => ({ length, diameter, wear: 0, diaWear: 0 })),
+    tools: spec.tools.map(({ length, diameter, noseRadius }) => ({
+      length,
+      diameter: isLathe(spec) ? (noseRadius ?? 0.4) : diameter,
+      wear: 0,
+      diaWear: 0,
+    })),
   }
 }
 export interface Cycle {
@@ -188,11 +263,16 @@ export interface Modal {
   perRev?: number
   exact?: boolean
   rigid?: boolean
+  // Lathe registers (Haas ST-10)
+  css?: number
+  maxRpmClamp?: number
+  feedPerRev?: boolean
 }
-export function initialModal(): Modal {
+export function initialModal(spec: MachineSpec = VF2): Modal {
+  const lathe = isLathe(spec)
   return {
     motion: 0,
-    plane: 17,
+    plane: lathe ? 18 : 17,
     absolute: true,
     metric: true,
     retractInitial: true,
@@ -204,15 +284,24 @@ export function initialModal(): Modal {
     coolant: false,
     tool: 1,
     selected: 1,
+    ...(lathe ? { maxRpmClamp: spec.maxRpm, feedPerRev: true } : {}),
   }
 }
 export function toolLength(offsets: Offsets, h: number) {
   const entry = offsets.tools[h - 1]
   return entry ? entry.length + entry.wear : 0
 }
-export function workOrigin(offsets: Offsets, modal: Modal) {
+export function workOrigin(offsets: Offsets, modal: Modal, spec: MachineSpec = VF2) {
   const p = { ...offsets.work[modal.wcs - 54] }
   for (const shift of [offsets.ext, modal.local]) if (shift) for (const a of AXES) p[a] += shift[a]
+  if (isLathe(spec)) {
+    const entry = offsets.tools[modal.h - 1]
+    if (entry) {
+      p.z += entry.length + entry.wear
+      p.x += entry.diaWear * 0.5
+    }
+    return p
+  }
   p.z += toolLength(offsets, modal.h) * (modal.lengthSign ?? 1)
   return p
 }
@@ -220,7 +309,7 @@ export const wcsName = (wcs: number) => (wcs < 60 ? 'G' + wcs : 'G54.1 P' + (wcs
 // Physical tool tip in a specified frame, independent of the CNC registers.
 export function tip(machine: Point, tool: number, origin = ORIGIN, spec: MachineSpec = VF2) {
   const p = subtract(machine, origin)
-  p.z -= spec.tools[tool - 1]?.length ?? 0
+  if (!isLathe(spec)) p.z -= spec.tools[tool - 1]?.length ?? 0
   return p
 }
 export function outOfRange(machine: Point, spec: MachineSpec = VF2) {
