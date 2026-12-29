@@ -1,5 +1,7 @@
 import {
   AXES,
+  CUTTING_FORCE,
+  LATHE,
   clamp,
   defaultBlank,
   defaultPosition,
@@ -21,7 +23,13 @@ import {
 } from './machine'
 import { planProgram, ProgramError, type OffsetWrite, type Plan, type Segment } from './planner'
 import { blankError, setupCollision, Stock } from './stock'
-import { latheBlankError, latheSetupCollision, LatheStock } from './latheStock'
+import { latheBlankError, LatheStock } from './latheStock'
+import {
+  latheIndexCollision,
+  latheMoveCollision,
+  latheSetupCollision,
+  type Tailstock,
+} from './latheCollision'
 import type { Mode, Status, Handle, Display } from './types'
 
 const HOLD = {
@@ -73,9 +81,10 @@ export class Controller {
   optionalStop = false
   speed = 1
   auger = 0
-  // Hydraulic tailstock position on ST-10: 0 = retracted right, 1 = engaged on bar center.
-  tailstock = 0
-  tailstockTarget: number | null = null
+  // Lathe tailstock: the body is moved by hand, the quill by oil pressure.
+  tail: Tailstock = { body: LATHE.tailstock.far, quill: 0 }
+  quillTarget: number | null = null
+  // TS keys: 1 towards the chuck, -1 away from it.
   tsDir = 0
   tsRapid = false
   light = true
@@ -108,6 +117,8 @@ export class Controller {
   private readonly listeners = new Set<() => void>()
   private version = 0
   private lastTickUpdate = 0
+  // Spindle load in percent, on machines with a rated spindle.
+  load = 0
 
   constructor(readonly spec: MachineSpec = VF2) {
     this.modal = initialModal(spec)
@@ -243,7 +254,7 @@ export class Controller {
     this.modal.spindle = 0
     this.modal.coolant = false
     this.auger = 0
-    this.tsDir = 0
+    this.tsDir = this.load = 0
     this.stock.cutting = false
     this.jogDir = 0
     this.doorSpindle = null
@@ -310,18 +321,21 @@ export class Controller {
     if (this.jogDir) return 'Stop jogging first.'
     if (this.modal.spindle || this.modal.coolant || this.auger)
       return 'Stop the spindle, coolant and chip conveyor.'
-    const lathe = isLathe(this.spec)
-    const error = lathe ? latheBlankError(blank) : blankError(blank)
+    if (this.stock instanceof LatheStock) {
+      const error = latheBlankError(blank)
+      if (error) return error
+      const next = blank === this.stock.blank ? this.stock : new LatheStock(blank, 0, this.spec)
+      return latheSetupCollision(this.machine, this.modal.tool, next, this.tail, this.spec)
+    }
+    const error = blankError(blank)
     if (error) return error
-    const collision = lathe
-      ? latheSetupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
-      : setupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
+    const collision = setupCollision(this.machine, this.modal.tool, this.stock.blank, blank, this.spec)
     if (!collision) return ''
-    const close = this.viseOpen ? (lathe ? 'Clamp with Close chuck first. ' : 'Clamp with Close vise first. ') : ''
+    const close = this.viseOpen ? 'Clamp with Close vise first. ' : ''
     return collision + close + (this.homed ? this.raiseHint : 'Home the machine with POWER UP.')
   }
   protected get raiseHint(): string {
-    return isLathe(this.spec) ? 'Retract the turret with +X or +Z in HANDLE JOG.' : 'Raise the tool with +Z in HANDLE JOG.'
+    return 'Raise the tool with +Z in HANDLE JOG.'
   }
   toggleVise() {
     const reason = this.setupBlock()
@@ -334,7 +348,8 @@ export class Controller {
   replaceStock(blank: Blank) {
     const reason = this.setupBlock(blank)
     if (reason) return this.inform(reason)
-    if (!this.viseOpen) return this.inform(isLathe(this.spec) ? 'Open the chuck first' : 'Open the vise first')
+    if (!this.viseOpen)
+      return this.inform(isLathe(this.spec) ? 'Open the chuck first' : 'Open the vise first')
     this.stock = isLathe(this.spec)
       ? new LatheStock(blank, this.stock.generation + 1, this.spec)
       : new Stock(blank, this.stock.generation + 1, this.spec)
@@ -366,8 +381,8 @@ export class Controller {
     this.singleBlock = this.blockDelete = this.optionalStop = false
     this.doorOpen = false
     this.door = this.wheel = 0
-    this.tailstock = this.tsDir = 0
-    this.tailstockTarget = null
+    this.tail = { body: LATHE.tailstock.far, quill: 0 }
+    this.quillTarget = null
     this.tsRapid = false
     this.step = 2
     this.axis = 'x'
@@ -377,7 +392,7 @@ export class Controller {
   }
   power(on: boolean) {
     if (on === this.powered) return
-    this.tailstockTarget = null
+    this.quillTarget = null
     this.stopOutputs()
     this.clearRun()
     this.homed = false
@@ -391,7 +406,7 @@ export class Controller {
   }
   eStop(pressed = true) {
     if (pressed === this.emergency) return
-    this.tailstockTarget = null
+    this.quillTarget = null
     this.stopOutputs()
     this.clearRun()
     this.emergency = pressed
@@ -572,19 +587,10 @@ export class Controller {
       this.machine = { ...to }
       return true
     }
+    if (this.stock instanceof LatheStock) return this.latheTravel(this.stock, to, feed)
     const fromTip = this.physical
     const toTip = tip(to, this.modal.tool, this.stock.origin, this.spec)
-    const result =
-      this.stock instanceof LatheStock
-        ? this.stock.sweep(
-            fromTip,
-            toTip,
-            this.modal.tool,
-            feed && !!this.rpm,
-            this.segment?.threadPitch ?? 0,
-            this.tailstock > 0.85,
-          )
-        : this.stock.sweep(fromTip, toTip, this.modal.tool, feed && !!this.rpm)
+    const result = this.stock.sweep(fromTip, toTip, this.modal.tool, feed && !!this.rpm)
     if (result) {
       for (const a of AXES) this.machine[a] += (to[a] - this.machine[a]) * result.at
       return this.fault(
@@ -596,6 +602,27 @@ export class Controller {
     this.machine = { ...to }
     return true
   }
+  // The whole turret has to stay clear before the tip may cut.
+  private latheTravel(stock: LatheStock, to: Point, feed: boolean) {
+    const { machine, spec, tail } = this
+    const { tool, spindle } = this.modal
+    const crash = latheMoveCollision(machine, to, tool, stock, tail, spec)
+    const free = crash?.at ?? 1
+    const end = point(machine.x + (to.x - machine.x) * free, 0, machine.z + (to.z - machine.z) * free)
+    const contact = stock.sweep(this.physical, tip(end, tool, stock.origin, spec), tool, {
+      cutting: feed && !!this.rpm,
+      spindle,
+      threadPitch: this.segment?.threadPitch,
+    })
+    const at = contact?.at ?? 1
+    this.machine = point(machine.x + (end.x - machine.x) * at, 0, machine.z + (end.z - machine.z) * at)
+    const reason = contact?.reason ?? crash?.reason
+    if (!reason) {
+      this.machine = { ...to }
+      return true
+    }
+    return this.fault(reason, this.block?.line ?? null, this.block?.program)
+  }
   protected enterBlock() {
     const b = this.block!
     if (!this.isGraphics) {
@@ -604,10 +631,10 @@ export class Controller {
       if (b.m === 6 || b.m === 8 || b.m === 9) this.coolantOverride = null
       if (b.m === 10) this.viseOpen = false
       if (b.m === 11) this.viseOpen = true
-      if (b.m === 21) this.tailstockTarget = 1
-      if (b.m === 22) this.tailstockTarget = 0
+      if (b.m === 21) this.quillTarget = LATHE.tailstock.quill
+      if (b.m === 22) this.quillTarget = 0
       this.modal = { ...b.modal, coolant: this.coolantOverride ?? b.modal.coolant }
-      if (toolChange) Object.assign(this.modal, { tool, h })
+      if (toolChange) Object.assign(this.modal, isLathe(this.spec) ? { tool } : { tool, h })
       if (b.writes) this.writeOffsets(b.writes)
     }
     this.blockStarted = true
@@ -677,7 +704,9 @@ export class Controller {
     }
   }
   protected toolChanged(tool: number) {
-    this.modal.tool = this.modal.h = tool
+    this.modal.tool = tool
+    // A lathe program names the offset separately: T0100 selects none.
+    this.modal.h = isLathe(this.spec) ? this.block!.modal.h : tool
   }
   private advance(segment: Segment, dt: number) {
     const rate =
@@ -687,6 +716,14 @@ export class Controller {
           ? Math.min(this.feedRate(segment), this.spec.maxFeed / this.block!.modal.feed)
           : 1
     if (segment.spindle !== undefined && !this.isGraphics) this.modal.spindle = segment.spindle
+    if (segment.kind === 'atc' && !this.fraction && !this.isGraphics && this.stock instanceof LatheStock) {
+      const { machine, stock, tail, spec } = this
+      const reason = latheIndexCollision(machine, this.modal.tool, segment.tool, stock, tail, spec)
+      if (reason) {
+        this.fault(reason + ' while indexing. Retract the turret first', this.block!.line)
+        return 0
+      }
+    }
     const duration = segment.seconds / rate
     const used = Math.min(dt, (1 - this.fraction) * duration)
     this.nominalElapsed += used * rate
@@ -712,6 +749,30 @@ export class Controller {
     }
     return used
   }
+  // The quill stops at its end or when the center meets the part.
+  private moveQuill(seconds: number) {
+    const { quill, body } = this.tail
+    const target = this.quillTarget ?? (this.tsDir > 0 ? LATHE.tailstock.quill : 0)
+    const rate = this.quillTarget !== null || this.tsRapid ? 40 : 12
+    const limit = this.quillLimit
+    const end = target > quill ? Math.max(quill, Math.min(target, limit)) : target
+    const next = quill + clamp(end - quill, -rate * seconds, rate * seconds)
+    this.tail = { body, quill: next }
+    if (next === end) this.quillTarget = null
+  }
+  private get quillLimit() {
+    return this.stock instanceof LatheStock
+      ? Math.min(LATHE.tailstock.quill, this.tail.body - this.stock.length - this.stock.centerStop())
+      : 0
+  }
+  // The center is pressed into the end of the part.
+  get tailHeld() {
+    return (
+      this.tail.quill > 0 &&
+      this.quillLimit < LATHE.tailstock.quill &&
+      this.tail.quill >= this.quillLimit - 0.01
+    )
+  }
   // Advance the simulation clock. The caller supplies real time, excluding hidden tabs.
   tick(seconds: number) {
     let dirty = false
@@ -723,19 +784,12 @@ export class Controller {
       this.door = clamp(this.door + (this.doorOpen ? 1 : -1) * seconds * 1.65, 0, 1)
       dirty = true
     }
-    if (this.tsDir || this.tailstockTarget !== null) {
-      const rate = (this.tsRapid || this.tailstockTarget !== null ? 1.1 : 0.42) * seconds
-      if (this.tailstockTarget !== null) {
-        const diff = this.tailstockTarget - this.tailstock
-        if (Math.abs(diff) <= rate) {
-          this.tailstock = this.tailstockTarget
-          this.tailstockTarget = null
-        } else this.tailstock += Math.sign(diff) * rate
-      } else {
-        this.tailstock = clamp(this.tailstock + this.tsDir * rate, 0, 1)
-      }
+    if (this.tsDir || this.quillTarget !== null) {
+      this.moveQuill(seconds * (this.running ? this.speed : 1))
       dirty = true
     }
+    const { removed } = this.stock,
+      { elapsed } = this
     if (this.jogDir) {
       // One pulse immediately, then continuous feed only after a held key.
       const held = Math.max(0, seconds - this.jogDelay)
@@ -758,9 +812,23 @@ export class Controller {
       }
       dirty = true
     }
+    this.measureLoad(this.stock.removed - removed, this.elapsed - elapsed)
     if (dirty && (!this.running || performance.now() - this.lastTickUpdate > 45)) {
       this.lastTickUpdate = performance.now()
       this.changed()
     }
+  }
+  // Cutting power against what the spindle has at this speed. Below the base
+  // speed the torque limits it.
+  private measureLoad(volume: number, seconds: number) {
+    const { power } = this.spec
+    if (!power) return
+    let load = 0
+    if (volume > 0 && seconds > 0 && this.rpm) {
+      const watts = (CUTTING_FORCE[this.stock.blank.material] * volume) / seconds / 1000
+      load = (100 * watts) / Math.min(power.kw * 1000, (power.torque * this.rpm * Math.PI) / 30)
+    }
+    this.load = seconds > 0 || !this.running ? this.load + (load - this.load) * 0.35 : this.load
+    if (this.load < 0.5 && !load) this.load = 0
   }
 }

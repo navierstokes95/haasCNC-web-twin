@@ -1,20 +1,21 @@
 import {
-  CHUCK,
   DEFAULT_BAR_BLANK,
   MATERIALS,
   ST10,
   clamp,
   point,
   stockOrigin,
-  tip,
   type Blank,
   type MachineSpec,
   type Point,
+  type Tool,
 } from './machine'
 
+// The chuck holds up to 150 mm here. The 305 mm turning diameter of the machine
+// would need larger jaws. The stick-out leaves room to turn without the tailstock.
 export const LATHE_DIMENSIONS = [
   { key: 'width', axis: 'Ø', label: 'Diameter', min: 20, max: 150 },
-  { key: 'depth', axis: 'L', label: 'Stickout', min: 40, max: 220 },
+  { key: 'depth', axis: 'L', label: 'Stick-out', min: 40, max: 250 },
 ] as const
 
 export function latheBlankError(blank: Blank): string {
@@ -27,48 +28,99 @@ export function latheBlankError(blank: Blank): string {
   return ''
 }
 
-export function latheSetupCollision(
-  machine: Point,
-  tool: number,
-  current: Blank,
-  next: Blank = current,
-  spec: MachineSpec = ST10,
-): string {
-  const p = tip(machine, tool, stockOrigin(current, spec), spec)
-  const rCur = current.width / 2
-  const rNext = next.width / 2
-  if (p.z <= 2 && p.z >= -current.depth - 2 && Math.abs(p.x) <= rCur + 2)
-    return 'The tool overlaps the current bar stock.'
-  const nextFront = next.depth - current.depth
-  if (p.z <= nextFront + 2 && p.z >= -current.depth - 2 && Math.abs(p.x) <= rNext + 2)
-    return 'The tool would overlap the new bar stock.'
-  if (p.z <= -current.depth + 2 && Math.abs(p.x) <= CHUCK.jawRadius + 4)
-    return 'The tool is in the path of the chuck jaws.'
-  return ''
+export const LATHE_PITCH = 0.2
+const EPS = 1e-6
+// A rapid move may touch a finished surface but not cut into it.
+const CONTACT = 0.05
+const COT30 = Math.sqrt(3)
+const TAN59 = Math.tan((59 * Math.PI) / 180)
+// The bar reaches this far into the jaws, so a drill may run a little deeper
+// than the visible part.
+const IN_JAWS = 25
+
+export const isDrill = (t: Tool) => t.kind === 'Drill' || t.kind === 'Center Drill'
+export const isInternal = (t: Tool) => !!t.shank && !isDrill(t) && t.kind !== 'Tap'
+
+// Shape of a drill: radius at the distance dz above its point. The center
+// drill is a DIN 333 form A 2 x 5 mm.
+function drillRadius(tool: Tool, dz: number) {
+  if (dz < 0) return -1
+  if (tool.kind === 'Center Drill')
+    return Math.min(2.5, dz < 2.5 ? Math.min(1, dz * TAN59) : 1 + (dz - 2.5) / COT30)
+  if (tool.kind === 'Tap')
+    return Math.min(
+      tool.diameter / 2,
+      tool.shank! + ((tool.diameter / 2 - tool.shank!) * dz) / (2 * tool.pitch!),
+    )
+  return Math.min(tool.diameter / 2, dz * TAN59)
+}
+// How far the cutting edge is from the programmed point, measured away from the
+// surface, at the distance dz to the right of that point. Infinity: no edge.
+function edgeHeight(tool: Tool, dz: number): number {
+  const r = tool.noseRadius ?? 0
+  if (tool.kind === 'Thread') {
+    const a = Math.abs(dz)
+    return a <= r * (COT30 / 2) ? r - Math.sqrt(r * r - a * a) : a * COT30 - r
+  }
+  if (dz < -EPS) return Infinity
+  const corner = (d: number) => (d >= r ? 0 : r - Math.sqrt(Math.max(0, r * r - (r - d) ** 2)))
+  if (tool.width) return dz > tool.width + EPS ? Infinity : Math.max(corner(dz), corner(tool.width - dz))
+  const trail = ((tool.trail ?? 5) * Math.PI) / 180
+  if (dz <= r) return corner(dz)
+  const tangent = r * (1 + Math.sin(trail))
+  if (dz <= tangent) return r - Math.sqrt(Math.max(0, r * r - (dz - r) ** 2))
+  const height = r - r * Math.cos(trail) + (dz - tangent) * Math.tan(trail)
+  return dz > (tool.edge ?? 10) * Math.cos(trail) ? Infinity : height
+}
+// Axial range of the cutting edge around the programmed point.
+function edgeRange(tool: Tool): [number, number] {
+  if (tool.kind === 'Thread') return [-2.5, 2.5]
+  if (tool.width) return [0, tool.width]
+  return [0, (tool.edge ?? 10) * Math.cos(((tool.trail ?? 5) * Math.PI) / 180)]
+}
+// Holder of an external tool: it starts at this height above the edge and
+// covers the range from the left side of the tool to its right side.
+function holder(tool: Tool) {
+  if (tool.kind === 'Thread') return { height: tool.depth!, left: -3, right: 20 }
+  if (tool.width) return { height: tool.depth!, left: 0, right: 20 }
+  return {
+    height: Math.max(6, edgeRange(tool)[1] * Math.tan(((tool.trail ?? 5) * Math.PI) / 180)),
+    left: edgeRange(tool)[1],
+    right: 25,
+  }
 }
 
-export const LATHE_PITCH = 0.2
-const DRILL_SLOPE = Math.tan((31 * Math.PI) / 180)
-const EPS = 1e-6
+export type SweepOptions = {
+  // Feed move with a turning spindle. Anything else must not touch the part.
+  cutting: boolean
+  // Spindle direction: 1 for M03, which every fitted tool needs.
+  spindle?: number
+  threadPitch?: number
+}
+export type Contact = { at: number; reason: string }
+export type PartedPiece = { length: number; radius: number; bore: number }
 
-// Axisymmetric cylindrical bar stock for the Haas ST-10 lathe.
-// Axial coordinate z runs from -length (chuck jaw face) to 0 (bar front face).
+// Bar in the chuck, turned bodies only. z runs from -length at the jaw face to
+// 0 at the front face. A thread keeps its crest in the radius arrays and its
+// root in separate ones.
 export class LatheStock {
   readonly blank: Blank
   readonly origin: Point
-  readonly top: number
+  readonly top = 0
   readonly radius: number
   readonly length: number
   readonly slices: number
   readonly pitchZ: number
   readonly outerRadius: Float32Array
   readonly innerRadius: Float32Array
+  readonly outerRoot: Float32Array
+  readonly innerRoot: Float32Array
   readonly threadPitch: Float32Array
-  // Compatibility fields expected by generic Controller/World helpers
+  // Shared with the milling stock, for the views that show either one.
   readonly halfX: number
   readonly halfY: number
   readonly cols: number
-  readonly rows: number
+  readonly rows = 1
   readonly pitchX: number
   readonly pitchY: number
   readonly heights: Float32Array
@@ -76,13 +128,8 @@ export class LatheStock {
   revision = 0
   cutting = false
   partedAt: number | null = null
-  dirtySlice: { min: number; max: number }
-  dirty: { left: number; right: number; bottom: number; top: number } = {
-    left: 0,
-    right: 0,
-    bottom: 0,
-    top: 0,
-  }
+  parted: PartedPiece | null = null
+  dirty: { left: number; right: number; bottom: number; top: number }
 
   constructor(
     blank: Blank = DEFAULT_BAR_BLANK,
@@ -96,207 +143,287 @@ export class LatheStock {
     this.origin = stockOrigin(normalized, spec)
     this.radius = normalized.width / 2
     this.length = normalized.depth
-    this.top = 0
     this.slices = Math.ceil(this.length / LATHE_PITCH) + 1
     this.pitchZ = this.length / (this.slices - 1)
     this.outerRadius = new Float32Array(this.slices).fill(this.radius)
-    this.innerRadius = new Float32Array(this.slices).fill(0)
-    this.threadPitch = new Float32Array(this.slices).fill(0)
-    this.dirtySlice = { min: 0, max: this.slices - 1 }
+    this.innerRadius = new Float32Array(this.slices)
+    this.outerRoot = new Float32Array(this.slices)
+    this.innerRoot = new Float32Array(this.slices)
+    this.threadPitch = new Float32Array(this.slices)
+    this.dirty = { left: 0, right: this.slices - 1, bottom: 0, top: 0 }
     this.halfX = this.radius
     this.halfY = this.length / 2
     this.cols = this.slices
-    this.rows = 1
-    this.pitchX = this.pitchZ
-    this.pitchY = this.pitchZ
+    this.pitchX = this.pitchY = this.pitchZ
     this.heights = this.outerRadius
   }
 
-  consumeDirtySlices() {
-    const r = this.dirtySlice
-    this.dirtySlice = { min: this.slices - 1, max: 0 }
-    return r
-  }
-
+  // Changed slices since the last call, as columns of the milling stock.
   consumeDirty() {
-    const r = this.consumeDirtySlices()
-    return { left: r.min, right: r.max, bottom: 0, top: 0 }
+    const range = this.dirty
+    this.dirty = { left: this.slices - 1, right: 0, bottom: 0, top: 0 }
+    return range
   }
-
   sliceZ(i: number) {
     return -this.length + i * this.pitchZ
   }
+  solid(i: number) {
+    return this.outerRadius[i] > this.innerRadius[i] + 1e-3
+  }
+  private index(z: number) {
+    return (z + this.length) / this.pitchZ
+  }
+  private range(from: number, to: number): [number, number] {
+    return [
+      clamp(Math.ceil(this.index(from) - EPS), 0, this.slices),
+      clamp(Math.floor(this.index(to) + EPS), -1, this.slices - 1),
+    ]
+  }
+  // Largest outer radius between two positions, 0 where there is no material.
+  largest(from: number, to: number) {
+    const [lo, hi] = this.range(from, to)
+    let r = 0
+    for (let i = lo; i <= hi; i++) if (this.solid(i)) r = Math.max(r, this.outerRadius[i])
+    return r
+  }
+  // Z of the front end of the material.
+  get front() {
+    let i = this.slices - 1
+    while (i > 0 && !this.solid(i)) i--
+    return this.sliceZ(i)
+  }
+  // Point of a 60 degree center pushed into the part from the right.
+  centerStop() {
+    let stop = -this.length
+    for (let i = 0; i < this.slices; i++)
+      if (this.solid(i)) stop = Math.max(stop, this.sliceZ(i) - this.innerRadius[i] * COT30)
+    return stop
+  }
 
-  // Sample the turned profile at axial position z (mm from front face).
-  // Returns point(outerDiameter, innerDiameter, z) for inspection display.
+  // Diameters at a position: outside, inside and Z.
   sample(z: number, _r = 0) {
     if (!Number.isFinite(z) || z > EPS || z < -this.length - EPS) return
-    const idx = clamp(Math.round((z + this.length) / this.pitchZ), 0, this.slices - 1)
-    if (this.outerRadius[idx] <= this.innerRadius[idx] + 1e-4) return
-    return point(this.outerRadius[idx] * 2, this.innerRadius[idx] * 2, this.sliceZ(idx))
+    const i = clamp(Math.round(this.index(z)), 0, this.slices - 1)
+    if (!this.solid(i)) return
+    return point(this.outerRadius[i] * 2, this.innerRadius[i] * 2, this.sliceZ(i))
   }
 
-  // Sweep a turning, grooving, threading, drilling, or boring tool from `from` to `to`
-  // in workpiece coordinates (x = radius mm, z = axial mm with 0 at bar front face).
-  sweep(from: Point, to: Point, tool: number, cuttingAllowed: boolean, threadPitch = 0, tailstockEngaged = false) {
-    this.cutting = false
+  // Cross-section of a slice in mm². Thread grooves are 60 degree notches.
+  private area(i: number) {
+    const o = this.outerRadius[i],
+      n = this.innerRadius[i],
+      p = this.threadPitch[i]
+    if (o <= n) return 0
+    const groove = (depth: number, r: number) => (p ? (2 * Math.PI * r * depth * depth) / COT30 / p : 0)
+    return (
+      Math.PI * (o * o - n * n) -
+      (this.outerRoot[i] ? groove(o - this.outerRoot[i], this.outerRoot[i]) : 0) -
+      (this.innerRoot[i] ? groove(this.innerRoot[i] - n, n) : 0)
+    )
+  }
+  private cut(i: number, change: () => void) {
+    const before = this.area(i)
+    change()
+    if (this.outerRadius[i] <= this.innerRadius[i] + 1e-3) this.outerRadius[i] = this.innerRadius[i] = 0
+    if (this.outerRoot[i] >= this.outerRadius[i]) this.outerRoot[i] = 0
+    if (this.innerRoot[i] <= this.innerRadius[i]) this.innerRoot[i] = 0
+    if (!this.outerRoot[i] && !this.innerRoot[i]) this.threadPitch[i] = 0
+    this.removed += Math.max(0, before - this.area(i)) * this.pitchZ
+    this.cutting = true
+    this.touched = true
+    this.dirty.left = Math.min(this.dirty.left, i)
+    this.dirty.right = Math.max(this.dirty.right, i)
+  }
+  private touched = false
+
+  // Moves the programmed point of a tool. x is a radius, z is 0 at the front.
+  sweep(from: Point, to: Point, tool: number, options: SweepOptions | boolean): Contact | undefined {
+    this.cutting = this.touched = false
     const cutter = this.spec.tools[tool - 1]
     if (!cutter) return
-
-    const x0 = from.x,
-      z0 = from.z
-    const x1 = to.x,
-      z1 = to.z
-    const dx = x1 - x0,
-      dz = z1 - z0
-    const dist = Math.hypot(dx, dz)
-
-    // Check chuck jaw collision (-length) and engaged tailstock live-center cone (+0..+55 mm)
-    const chuckZ = -this.length + 0.5
-    if (Math.min(z0, z1) < chuckZ || (tailstockEngaged && Math.max(z0, z1) > -2)) {
-      const steps = Math.max(1, Math.ceil(dist / 0.5))
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps
-        const z = z0 + dz * t
-        const x = Math.abs(x0 + dx * t)
-        if (z < chuckZ && x <= CHUCK.jawRadius + 1) {
-          return { at: t, reason: 'Chuck jaw collision' }
-        }
-        if (tailstockEngaged && z > -2 && z < 56) {
-          const coneR = z < 44 ? 2 + (z / 44) * 22 : 34
-          if (x <= coneR + 1.5) return { at: t, reason: 'Tailstock live center collision' }
-        }
-      }
+    const {
+      cutting,
+      spindle = 1,
+      threadPitch = 0,
+    }: SweepOptions = typeof options === 'boolean' ? { cutting: options } : options
+    const length = Math.hypot(to.x - from.x, to.z - from.z)
+    const steps = Math.max(1, Math.ceil(length / (this.pitchZ * (cutting ? 0.5 : 1))))
+    const allowed = cutting && (spindle > 0 || (cutter.kind === 'Tap' && !!threadPitch))
+    const refuse = (at: number): Contact => ({
+      at,
+      reason:
+        cutting && spindle < 0
+          ? 'This tool cuts with M03, but the spindle turns the other way'
+          : 'Tool contacted stock during rapid or spindle off',
+    })
+    let result: Contact | undefined
+    for (let s = 0; s <= steps && !result; s++) {
+      const t = s / steps
+      const x = from.x + (to.x - from.x) * t,
+        z = from.z + (to.z - from.z) * t
+      const reason = isDrill(cutter)
+        ? this.drill(cutter, x, z, allowed)
+        : cutter.kind === 'Tap'
+          ? this.tap(cutter, x, z, allowed, threadPitch)
+          : isInternal(cutter)
+            ? this.bore(cutter, x, z, allowed, threadPitch)
+            : this.turn(cutter, x, z, allowed, threadPitch)
+      if (reason) result = reason === true ? refuse(t) : { at: t, reason }
     }
-
-    const isDrill = cutter.kind === 'Drill' || cutter.kind === 'Center Drill'
-    const isBore =
-      cutter.kind === 'Bore' ||
-      (cutter.kind === 'Groove' && cutter.tipDir === 2) ||
-      (cutter.kind === 'Thread' && cutter.tipDir === 2)
-    const isGroove = cutter.kind === 'Groove' || cutter.kind === 'Part'
-    const bladeWidth = isGroove ? (cutter.width ?? 3) : cutter.kind === 'Thread' ? 0.6 : 0.4
-    const drillR = isDrill ? cutter.diameter * 0.5 : 0
-
-    const minZ = Math.min(z0, z1) - bladeWidth - (isDrill ? drillR * DRILL_SLOPE : 0)
-    const maxZ = Math.max(z0, z1) + 0.5
-    if (minZ > 0.2 || maxZ < -this.length - 0.5) return
-    if (!isDrill && !isBore && Math.min(Math.abs(x0), Math.abs(x1)) > this.radius + 0.5) return
-
-    const subSteps = Math.max(1, Math.ceil(dist / (this.pitchZ * 0.5)))
-    let changed = false
-    let minDirty = this.slices - 1
-    let maxDirty = 0
-    let partedIdx = -1
-
-    for (let s = 0; s <= subSteps; s++) {
-      const t = s / subSteps
-      const x = x0 + dx * t
-      const z = z0 + dz * t
-      const rTool = Math.max(0, x)
-
-      if (isDrill) {
-        if (Math.abs(x) > 1.5 && z < 0) {
-          if (!cuttingAllowed) return { at: t, reason: 'Tool contacted stock during rapid or spindle off' }
-        }
-        const coneLen = drillR * DRILL_SLOPE
-        const iLo = clamp(Math.floor((z + this.length) / this.pitchZ), 0, this.slices - 1)
-        const iHi = clamp(Math.ceil((z + coneLen + this.length) / this.pitchZ), 0, this.slices - 1)
-        for (let i = iLo; i <= iHi; i++) {
-          const sz = this.sliceZ(i)
-          if (sz < z - EPS) continue
-          const boreR = clamp((sz - z) / DRILL_SLOPE, 0, drillR)
-          if (boreR > this.innerRadius[i] + 1e-4 && this.outerRadius[i] > this.innerRadius[i] + 1e-4) {
-            if (!cuttingAllowed) {
-              return { at: t, reason: 'Drill contacted stock without spindle or during rapid' }
-            }
-            const nextInner = Math.min(this.outerRadius[i], Math.max(this.innerRadius[i], boreR))
-            const vol = Math.PI * (nextInner * nextInner - this.innerRadius[i] ** 2) * this.pitchZ
-            this.innerRadius[i] = nextInner
-            this.removed += vol
-            this.cutting = true
-            changed = true
-            if (i < minDirty) minDirty = i
-            if (i > maxDirty) maxDirty = i
-          }
-        }
-      } else if (isBore) {
-        const zLeft = !cuttingAllowed ? z : z - (isGroove ? bladeWidth : 0.35)
-        const zRight = !cuttingAllowed ? z : z + 0.1
-        const iLo = clamp(Math.floor((zLeft + this.length) / this.pitchZ), 0, this.slices - 1)
-        const iHi = clamp(Math.ceil((zRight + this.length) / this.pitchZ), 0, this.slices - 1)
-        for (let i = iLo; i <= iHi; i++) {
-          const sz = this.sliceZ(i)
-          if (sz < zLeft - EPS || sz > zRight + EPS) continue
-          const tol = cuttingAllowed ? 1e-4 : 0.35
-          if (rTool > this.innerRadius[i] + tol && this.outerRadius[i] > this.innerRadius[i] + 1e-4) {
-            if (!cuttingAllowed) {
-              return { at: t, reason: 'Boring bar contacted stock without spindle or during rapid' }
-            }
-            const nextInner = Math.min(this.outerRadius[i], rTool)
-            const vol = Math.PI * (nextInner * nextInner - this.innerRadius[i] ** 2) * this.pitchZ
-            this.innerRadius[i] = nextInner
-            this.removed += vol
-            this.cutting = true
-            changed = true
-            if (i < minDirty) minDirty = i
-            if (i > maxDirty) maxDirty = i
-          }
-        }
-      } else {
-        const zLeft = !cuttingAllowed ? z : isGroove ? z - bladeWidth : z - 0.25
-        const zRight = !cuttingAllowed ? z : z + 0.15
-        const iLo = clamp(Math.floor((zLeft + this.length) / this.pitchZ), 0, this.slices - 1)
-        const iHi = clamp(Math.ceil((zRight + this.length) / this.pitchZ), 0, this.slices - 1)
-        for (let i = iLo; i <= iHi; i++) {
-          const sz = this.sliceZ(i)
-          if (sz < zLeft - EPS || sz > zRight + EPS) continue
-          const targetR = Math.max(this.innerRadius[i], Math.max(0, x))
-          const tol = cuttingAllowed ? 1e-4 : 0.35
-          if (targetR < this.outerRadius[i] - tol) {
-            if (!cuttingAllowed) {
-              return { at: t, reason: 'Tool contacted stock without spindle or during rapid' }
-            }
-            const prev = this.outerRadius[i]
-            const vol = Math.PI * (prev * prev - targetR * targetR) * this.pitchZ
-            this.outerRadius[i] = targetR
-            if (threadPitch > 0) this.threadPitch[i] = threadPitch
-            else if (targetR < prev - 0.05) this.threadPitch[i] = 0
-            this.removed += vol
-            this.cutting = true
-            changed = true
-            if (i < minDirty) minDirty = i
-            if (i > maxDirty) maxDirty = i
-            if (
-              (cutter.kind === 'Part' || cutter.kind === 'Groove') &&
-              targetR <= this.innerRadius[i] + 0.05 &&
-              i < this.slices - 5
-            ) {
-              partedIdx = Math.max(partedIdx, i)
-            }
-          }
-        }
-      }
-    }
-
-    // Physical part-off: once severed down to the bore/centerline, the parted-off
-    // workpiece to the right of the parting blade separates and drops into the catcher.
-    if (partedIdx >= 0) {
-      if (this.partedAt === null) this.partedAt = this.sliceZ(partedIdx)
-      for (let j = partedIdx; j < this.slices; j++) {
-        this.outerRadius[j] = 0
-        this.innerRadius[j] = 0
-        this.threadPitch[j] = 0
-      }
-      maxDirty = this.slices - 1
-      changed = true
-    }
-
-    if (changed) {
+    if (this.touched) {
+      this.separate()
       this.revision++
-      this.dirtySlice.min = Math.min(this.dirtySlice.min, minDirty)
-      this.dirtySlice.max = Math.max(this.dirtySlice.max, maxDirty)
     }
-    return undefined
+    return result
   }
+
+  private turn(tool: Tool, x: number, z: number, allowed: boolean, pitch: number): string | boolean {
+    if (x > this.radius + CONTACT) return false
+    const [a, b] = edgeRange(tool)
+    const thread = tool.kind === 'Thread' && pitch > 0
+    // A tool that follows its own groove cuts at its point only. The flanks
+    // lower the crest when neighbouring grooves meet.
+    const [lo, hi] = thread ? this.range(z - this.pitchZ / 2, z + this.pitchZ / 2) : this.range(z + a, z + b)
+    const crest = thread ? edgeHeight(tool, pitch / 2) : 0
+    for (let i = lo; i <= hi; i++) {
+      if (!this.solid(i)) continue
+      const depth = thread ? 0 : edgeHeight(tool, this.sliceZ(i) - z)
+      const target = Math.max(0, x + depth)
+      if (thread) {
+        const now = this.outerRoot[i] || this.outerRadius[i]
+        if (target >= now - EPS) continue
+        if (!allowed) return true
+        this.cut(i, () => {
+          this.threadPitch[i] = pitch
+          this.outerRoot[i] = Math.max(target, this.innerRadius[i])
+          this.outerRadius[i] = Math.min(this.outerRadius[i], Math.max(target, x + crest))
+        })
+      } else {
+        if (target >= this.outerRadius[i] - (allowed ? EPS : CONTACT)) continue
+        if (!allowed) return true
+        this.cut(i, () => (this.outerRadius[i] = target))
+      }
+    }
+    const h = holder(tool)
+    if (this.largest(z + h.left, z + h.right) > x + h.height + CONTACT)
+      return tool.width || thread
+        ? 'The tool holder hits the part. The groove is too deep'
+        : 'The tool holder hits the part'
+    return false
+  }
+
+  private bore(tool: Tool, x: number, z: number, allowed: boolean, pitch: number): string | boolean {
+    if (z > CONTACT) return false
+    const axis = x - (tool.reach!.x - 185)
+    const outside = Math.max(axis - tool.shank!, 0)
+    const [a, b] = edgeRange(tool)
+    const thread = tool.kind === 'Thread' && pitch > 0
+    const [lo, hi] = thread ? this.range(z - this.pitchZ / 2, z + this.pitchZ / 2) : this.range(z + a, z + b)
+    const crest = thread ? edgeHeight(tool, pitch / 2) : 0
+    for (let i = lo; i <= hi; i++) {
+      if (!this.solid(i) || outside >= this.outerRadius[i]) continue
+      const target = Math.min(this.outerRadius[i], thread ? x : x - edgeHeight(tool, this.sliceZ(i) - z))
+      if (thread) {
+        const now = this.innerRoot[i] || this.innerRadius[i]
+        if (target <= now + EPS) continue
+        if (!allowed) return true
+        this.cut(i, () => {
+          this.threadPitch[i] = pitch
+          this.innerRoot[i] = target
+          this.innerRadius[i] = Math.max(this.innerRadius[i], x - crest)
+        })
+      } else {
+        if (target <= this.innerRadius[i] + (allowed ? EPS : CONTACT)) continue
+        if (!allowed) return true
+        this.cut(i, () => (this.innerRadius[i] = target))
+      }
+    }
+    // The bar behind the edge needs room in the hole.
+    const [first, last] = this.range(z + 1, 0)
+    const reach = Math.abs(axis) + tool.shank!
+    for (let i = first; i <= last; i++)
+      if (this.solid(i) && outside < this.outerRadius[i] && reach > this.innerRadius[i] + CONTACT)
+        return 'The boring bar does not fit into the hole'
+    return false
+  }
+
+  private drill(tool: Tool, x: number, z: number, allowed: boolean): string | boolean {
+    if (z > 0) return false
+    const [lo, hi] = this.range(z, 0)
+    for (let i = lo; i <= hi; i++) {
+      if (!this.solid(i)) continue
+      const r = drillRadius(tool, this.sliceZ(i) - z)
+      if (Math.abs(x) > 0.1) {
+        if (Math.abs(x) - r < this.outerRadius[i] && Math.abs(x) + r > this.innerRadius[i] + CONTACT)
+          return 'The drill must be on the centerline, X0'
+        continue
+      }
+      if (r <= this.innerRadius[i] + (allowed ? EPS : CONTACT)) continue
+      if (!allowed) return true
+      if (this.sliceZ(i) - z > tool.depth!) return 'The hole is deeper than the drill flutes'
+      this.cut(i, () => (this.innerRadius[i] = Math.min(this.outerRadius[i], r)))
+    }
+    return false
+  }
+
+  private tap(tool: Tool, x: number, z: number, allowed: boolean, pitch: number): string | boolean {
+    if (z > 0) return false
+    const [lo, hi] = this.range(z, 0)
+    const minor = (tool.diameter - tool.pitch!) / 2
+    for (let i = lo; i <= hi; i++) {
+      if (!this.solid(i)) continue
+      const r = drillRadius(tool, this.sliceZ(i) - z)
+      const free = this.innerRoot[i] || this.innerRadius[i]
+      if (Math.abs(x) > 0.1) {
+        if (Math.abs(x) - r < this.outerRadius[i] && Math.abs(x) + r > this.innerRadius[i])
+          return 'The tap must be on the centerline, X0'
+        continue
+      }
+      // Threads hold the tap: it only moves with the thread lead.
+      if (r > this.innerRadius[i] + CONTACT && !(allowed && pitch)) return true
+      if (r <= free + EPS || !allowed) continue
+      if (Math.abs(pitch - tool.pitch!) > 1e-3)
+        return 'The feed does not match the ' + tool.pitch + ' mm pitch of the tap'
+      if (this.innerRadius[i] < minor - 0.3) return 'The hole is too small or not deep enough for the tap'
+      this.cut(i, () => {
+        this.threadPitch[i] = pitch
+        this.innerRoot[i] = Math.min(this.outerRadius[i], r)
+      })
+    }
+    return false
+  }
+
+  // Drops everything in front of a cut that goes through the whole part.
+  private separate() {
+    let gap = 0
+    while (gap < this.slices && this.solid(gap)) gap++
+    let volume = 0,
+      radius = 0,
+      bore = 0,
+      first = 0,
+      last = 0
+    for (let i = gap; i < this.slices; i++) {
+      if (!this.solid(i)) continue
+      first ||= i
+      last = i
+      volume += this.area(i) * this.pitchZ
+      radius = Math.max(radius, this.outerRadius[i])
+      bore = Math.max(bore, this.innerRadius[i])
+    }
+    if (!volume) return
+    this.outerRadius.fill(0, gap)
+    this.innerRadius.fill(0, gap)
+    this.outerRoot.fill(0, gap)
+    this.innerRoot.fill(0, gap)
+    this.threadPitch.fill(0, gap)
+    this.dirty.left = Math.min(this.dirty.left, gap)
+    this.dirty.right = this.slices - 1
+    // A thin rest in the middle of a faced end is a chip, not a part.
+    if (volume < 5) return
+    this.partedAt = this.sliceZ(gap)
+    this.parted = { length: (last - first) * this.pitchZ, radius, bore }
+  }
+
+  // Deepest position of a tool on the centerline.
+  static readonly inJaws = IN_JAWS
 }

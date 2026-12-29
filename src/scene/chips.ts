@@ -1,8 +1,9 @@
 import * as T from 'three'
 import type { Controller } from '../cnc/controller'
-import { clamp, isLathe, VISE } from '../cnc/machine'
+import { LATHE, clamp, isLathe, VISE } from '../cnc/machine'
 import { finishes } from './materials'
 import { metal } from './parts'
+import { PAN_Y } from './st10/chuck'
 
 // Visual chips only. Geometry removal and volume measurements live in Stock / LatheStock.
 export function chips(parent: T.Group) {
@@ -47,14 +48,15 @@ export function chips(parent: T.Group) {
         next = (next + 1) % capacity
         const a = next * 2.4
         if (lathe) {
-          // Spawn at active insert tip in st10Chuck slide space: x = axial from chuck, y = radial, z = 0
+          // x runs along the spindle, y points up and back to the turret and
+          // z up to the operator. The chips leave over the rake face, along z.
           chip.x0 = chip.x = s.stock.blank.depth + p.z + Math.cos(a) * 1.5
           chip.y0 = chip.y = p.x + 0.5
           chip.z0 = chip.z = Math.sin(a) * 1.5
           const dir = s.modal.spindle || 1
           chip.dx = 75 * Math.cos(a * 1.7)
-          chip.dy = 165 + 75 * Math.sin(a * 3.1)
-          chip.dz = dir * (210 + 90 * Math.cos(a * 2.3))
+          chip.dy = 40 + 110 * Math.sin(a * 3.1)
+          chip.dz = dir * (170 + 90 * Math.cos(a * 2.3))
         } else {
           const r = s.spec.tools[s.modal.tool - 1].diameter * 0.5
           chip.x0 = chip.x = p.x + Math.cos(a) * r
@@ -75,12 +77,14 @@ export function chips(parent: T.Group) {
       if (s.powered && !s.emergency) {
         chip.age = chip.age <= 0 ? -chip.age + 0.002 : chip.age + dt
         if (lathe) {
-          const time = Math.min(chip.age, 0.32)
-          const floor = -330
-          if (chip.y > floor + 0.2) {
+          // Gravity points along -y -z in the tilted frame. They land in the pan.
+          const time = chip.age
+          const drop =
+            (chip.dy * time + chip.y0 + chip.dz * time + chip.z0) * Math.SQRT1_2 - 4905 * time * time
+          if (drop > PAN_Y - LATHE.spindleHeight) {
             chip.x = chip.x0 + chip.dx * time
-            chip.z = chip.z0 + chip.dz * time
-            chip.y = Math.max(floor, chip.y0 + chip.dy * time - 3600 * time * time)
+            chip.y = chip.y0 + chip.dy * time - 4905 * Math.SQRT1_2 * time * time
+            chip.z = chip.z0 + chip.dz * time - 4905 * Math.SQRT1_2 * time * time
             chip.spin += time * 5.2
           }
         } else {

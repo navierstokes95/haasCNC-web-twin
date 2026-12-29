@@ -1,17 +1,18 @@
-# VF-2 and i-CUT 4000 Simulator
+# VF-2, i-CUT 4000 and ST-10 Simulator
 
 **English** · [日本語](README.ja.md)
 
-**[Open the simulator](https://haasvf2-web.vercel.app/)** · [VF-2 guide](docs/operation.md) · [i-CUT 4000 / FANUC guide](docs/fanuc-31i.md) · [License](#license-and-reuse)
+**[Open the simulator](https://haasvf2-web.vercel.app/)** · [VF-2 guide](docs/operation.md) · [i-CUT 4000 / FANUC guide](docs/fanuc-31i.md) · [ST-10 lathe guide](docs/haas-st10.md) · [License](#license-and-reuse)
 
-This independent, unofficial simulator models two three-axis vertical machining centers in your browser. Haas Automation, Inc., Hyundai WIA and FANUC have no affiliation with the project and have not sponsored or endorsed it.
+This independent, unofficial simulator models two three-axis vertical machining centers and a two-axis lathe in your browser. Haas Automation, Inc., Hyundai WIA and FANUC have no affiliation with the project and have not sponsored or endorsed it.
 
 | Machine | Control |
 | --- | --- |
 | Haas VF-2 | Haas-style pendant with the keypad of a photographed Haas lathe |
 | Hyundai WIA i-CUT 4000 | FANUC Series 31i-B Plus style display, MDI keys and operator panel |
+| Haas ST-10 | The same Haas-style pendant with lathe offsets, cycles and tailstock keys |
 
-Choose the machine from its name at the top left, or open the simulator with `?machine=icut4000`. Each machine keeps its own programs. You cannot switch while a program is running or held.
+Choose the machine from its name at the top left, or open the simulator with `?machine=icut4000` or `?machine=st10`. Each machine keeps its own programs. You cannot switch while a program is running or held.
 
 > The display, MDI keys and operator panel follow photos of a real i-CUT 4000 with a Series 31i-MODEL B Plus, key by key. Some of the keys are not simulated. See [what is based on what](docs/fanuc-31i.md#what-is-based-on-what).
 
@@ -80,6 +81,15 @@ The [VF-2 guide](docs/operation.md) covers power-up, homing, offsets, MDI, alarm
 | [O0003](examples/icut4000/O0003.nc) | Nested subprograms at two G54.1 work zeros. |
 | [O0004](examples/icut4000/O0004.nc) | G41 cutter compensation around an island. |
 
+| ST-10 program | What to watch for |
+| --- | --- |
+| [O01001](examples/st10/O01001.nc) | Stepped shaft roughed with G71 and finished with G70 and G42. |
+| [O01002](examples/st10/O01002.nc) | Pin with a relief groove and an M24 × 2 thread cut with G76. |
+| [O01003](examples/st10/O01003.nc) | Bushing drilled twice and bored with G71 and G41. |
+| [O01004](examples/st10/O01004.nc) | Tapered nozzle, parted off. |
+| [O01005](examples/st10/O01005.nc) | Hole drilled with G83 and tapped M14 × 2 with G84. |
+| [O01006](examples/st10/O01006.nc) | Five grooves cut by calling subprogram [O01007](examples/st10/O01007.nc). |
+
 ## Development
 
 Use Node.js 22.14 or later, npm, and a browser with WebGL 2 support.
@@ -96,11 +106,11 @@ Open the local URL printed in the terminal. If the 3D view is slow, check that y
 | `npm run build` | Refresh notices, type-check the project and build the static site in `dist/`. |
 | `npm run notices` | Regenerate `public/third-party.txt` from the installed packages and [additional Three.js notices](licenses/three-additional.txt). |
 | `npm run preview` | Serve the built site from `dist/` locally. |
-| `npm run standalone` | Create `release/VF-2-Simulator.html` with both machines, the code, fonts, sample programs, and license notices embedded. |
+| `npm run standalone` | Create `release/VF-2-Simulator.html` with all machines, the code, fonts, sample programs, and license notices embedded. |
 | `npm test` | Run unit tests for the CNC controller, pendant, offsets, and material removal. |
 | `npm run format:check` | Check code formatting. |
 
-The Playwright tests exercise both the web build and the standalone file in Chromium. Name sections to run only those, for example `node tests/browser.mjs fanucDesktop fanucToolChange`. Run the commands in order to save screenshots to `test-results/`.
+The Playwright tests exercise both a web build and the standalone file in Chromium. The deployed site asks visitors to sign in, so `npm run test:browser` first builds the offline mode of the app into `test-results/site` and tests that. The `signIn` section checks that `dist/` shows only the sign-in page without an account. Name sections to run only those, for example `node tests/browser.mjs fanucDesktop fanucToolChange`. Run the commands in order to save screenshots to `test-results/`.
 
 ```sh
 npx playwright install chromium
@@ -128,7 +138,7 @@ The controller and the machine model are separate, following the architecture in
 - [src/cnc](src/cnc) handles coordinate transforms, NC parsing, motion planning, cutter compensation, machine state, and material removal. You can test it without a renderer.
 - [src/panel](src/panel) implements the keypad, jog handle input, operating modes, program management, and LCD. The layout draws on the Haas manuals for the [control pendant](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-pendant.html) and [control display](https://www.haascnc.com/service/online-operator-s-manuals/mill-operator-s-manual/mill---control-display.html).
 - [src/fanuc](src/fanuc) implements the FANUC-style planner, alarms, word editing, screens and panel. [src/machines.tsx](src/machines.tsx) connects each machine to its control, guide and samples.
-- [src/scene](src/scene) models the enclosure, spindle, tools, tool changer, vise, workpiece, and cameras. The geometry follows the [VF-2 specifications](https://www.haas.co.uk/machines/vf-2/) and [machine layout drawing](https://pub-aem.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-2_mld__1_2023.pdf). The i-CUT 4000 is in [src/scene/icut](src/scene/icut) and is based on a Hyundai WIA brochure dated October 2022.
+- [src/scene](src/scene) models the enclosure, spindle, tools, tool changer, vise, workpiece, and cameras. The geometry follows the [VF-2 specifications](https://www.haas.co.uk/machines/vf-2/) and [machine layout drawing](https://pub-aem.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-2_mld__1_2023.pdf). The i-CUT 4000 is in [src/scene/icut](src/scene/icut) and is based on a Hyundai WIA brochure dated October 2022. The ST-10 is in [src/scene/st10](src/scene/st10) and follows the Haas layout drawing of December 2024. Its [guide](docs/haas-st10.md) lists every source and assumption.
 - [src/ui](src/ui) contains the in-app guides, program editor, setup dialog, simulator settings, keyboard shortcuts, and synthesized sounds.
 
 ## License and reuse

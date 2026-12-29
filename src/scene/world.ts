@@ -5,8 +5,8 @@ import { studio } from './studio'
 import { previewLines } from './toolpath'
 import { chips } from './chips'
 import { group, ring } from './parts'
-import { CHUCK, clamp, isLathe, type Point } from '../cnc/machine'
-import { CHUCK_FACE_X } from './st10/chuck'
+import { LATHE, clamp, isLathe, type Point } from '../cnc/machine'
+import { JAW_X } from './st10/layout'
 import type { MachineState } from './monitor'
 import type { View } from '../cnc/types'
 import type { Plan } from '../cnc/planner'
@@ -33,7 +33,10 @@ export function createWorld(
   renderer.toneMapping = T.NeutralToneMapping
   renderer.toneMappingExposure = 1.03
   const canvas = renderer.domElement
-  canvas.setAttribute('aria-label', '3D view of the vertical machining center')
+  canvas.setAttribute(
+    'aria-label',
+    isLathe(s.spec) ? '3D view of the lathe' : '3D view of the vertical machining center',
+  )
   host.prepend(canvas)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(30, 1, 2, 29000)
@@ -95,7 +98,9 @@ export function createWorld(
       s.modal.spindle,
       s.modal.coolant,
       s.auger,
-      s.tailstock,
+      s.tail.body,
+      s.tail.quill,
+      s.tailHeld,
       s.door,
       s.powered,
       s.emergency,
@@ -120,13 +125,17 @@ export function createWorld(
     lastSource = s.source
     renderedState = state
   })
-  const axes = [new T.Vector3(1, 0, 0), new T.Vector3(0, 0, -1), new T.Vector3(0, 1, 0)]
+  // The X axis of the lathe lies on the slant bed. It has no Y axis.
+  const axes = isLathe(s.spec)
+    ? [new T.Vector3(0, 1, -1).normalize(), null, new T.Vector3(1, 0, 0)]
+    : [new T.Vector3(1, 0, 0), new T.Vector3(0, 0, -1), new T.Vector3(0, 1, 0)]
   const arms = Array.from(triad.querySelectorAll('[data-axis]'))
   const q = new T.Quaternion(),
     dir = new T.Vector3()
   function orientation() {
     q.copy(camera.quaternion).invert()
     axes.forEach((axis, i) => {
+      if (!axis) return arms[i].setAttribute('opacity', '0')
       const v = dir.copy(axis).applyQuaternion(q)
       const factor = Math.min(58, 36 / Math.max(0.001, Math.hypot(v.x, v.y)))
       const x = factor * v.x,
@@ -165,8 +174,9 @@ export function createWorld(
       h = model.inside.width
     } else if (view === 'tool') {
       if (lathe) {
-        offset.set(0.32, 0.28, 1)
-        target.set(CHUCK_FACE_X + s.stock.blank.depth * 0.55, CHUCK.spindleHeight + 18, 0)
+        // Across the slant bed, with the tool above the part.
+        offset.set(0.3, 0.55, 1)
+        target.set(JAW_X + s.stock.blank.depth * 0.55, LATHE.spindleHeight + 18, -18)
         v = Math.max(190, s.stock.blank.width * 2.4)
         h = Math.max(280, s.stock.blank.depth + 160)
       } else {
@@ -177,8 +187,9 @@ export function createWorld(
       }
     } else {
       if (lathe) {
-        offset.set(0, 0.0001, 1)
-        target.set(CHUCK_FACE_X + s.stock.blank.depth * 0.5, CHUCK.spindleHeight, 0)
+        // Square to the plane in which the tools move.
+        offset.set(0, 1, 1)
+        target.set(JAW_X + s.stock.blank.depth * 0.5, LATHE.spindleHeight, 0)
         v = Math.max(130, s.stock.blank.width * 1.9)
         h = Math.max(200, s.stock.blank.depth + 90)
       } else {
@@ -327,10 +338,11 @@ export function createWorld(
     indicator.position.y = s.spec.tableHeight + s.stock.top + 1
     indicator.scale.setScalar((s.spec.tools[s.modal.tool - 1]?.diameter ?? 12) * 0.5)
     outer.update(s)
-    work.update(s)
+    work.update(s, interval)
     drifting = updateChips(s, interval)
     head.update(s, dt)
-    auger.rotation.x += s.auger * dt * 2.5
+    if (auger.userData.advance) auger.userData.advance(s.auger * dt)
+    else auger.rotation.x += s.auger * dt * 2.5
     path(s.plan ?? planned, trace)
     if (software) {
       const moving = s.running || !!s.jogDir || transition > 0

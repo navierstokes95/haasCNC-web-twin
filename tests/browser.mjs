@@ -6,9 +6,14 @@ import { preview } from 'vite'
 
 const offline = process.argv.includes('--standalone')
 const file = 'release/VF-2-Simulator.html'
-await stat(offline ? file : 'dist/index.html')
+// The deployed site asks visitors to sign in. The tests use the offline mode of
+// the same code, built as a web site, and check the sign-in page on its own.
+const site = 'test-results/site'
+await stat(offline ? file : site + '/index.html')
 await mkdir('test-results', { recursive: true })
-const server = offline ? null : await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
+const serve = (outDir) =>
+  preview({ configFile: false, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
+const server = offline ? null : await serve(site)
 const url = offline ? pathToFileURL(file).href : 'http://127.0.0.1:' + server.httpServer.address().port + '/'
 const errors = []
 // PLAYWRIGHT_CHANNEL=chrome uses an installed browser instead of Playwright's own build.
@@ -699,6 +704,224 @@ async function fanucMobile() {
   await page.close()
   console.log('FANUC touch and responsive layout checks passed')
 }
+// Without an account the deployed build shows the sign-in page and nothing else.
+async function signIn() {
+  const deployed = await serve('dist')
+  try {
+    const page = await browser.newPage()
+    const address = 'http://127.0.0.1:' + deployed.httpServer.address().port + '/'
+    await page.route('**/*', (route) =>
+      route.request().url().startsWith(address) ? route.continue() : route.abort(),
+    )
+    for (const query of ['', '?machine=st10', '?standalone', '?mode=standalone']) {
+      await page.goto(address + query)
+      await page.getByRole('button', { name: 'Sign In', exact: true }).waitFor({ timeout: 20000 })
+      assert.equal(await page.locator('.world, .case, .app-header').count(), 0)
+    }
+    await page.close()
+    console.log('Sign-in page blocks the simulator without an account')
+  } finally {
+    await deployed.close()
+  }
+}
+const lathe = (options) => open(options, 'st10')
+// Sample O01001: from Z, to Z and diameter of its cylinders.
+const shaft = [
+  [-2, -22, 28],
+  [-24, -48, 42],
+  [-52, -72, 50],
+  [-72, -100, 60],
+]
+const readout = (page) => page.locator('.dro div span').allTextContents()
+async function st10Desktop() {
+  const page = await lathe({ viewport: { width: 1440, height: 900 } })
+  const click = (name) => button(page, name)
+  const has = (text) => screen(page).getByText(text, { exact: true }).first().waitFor()
+  const mdi = async (code) => {
+    await click('MDI')
+    await click('ERASE PROGRAM')
+    await page.getByRole('dialog').getByRole('button', { name: 'Erase', exact: true }).click()
+    await page.keyboard.type(code)
+    await page.keyboard.press('Enter')
+    await click('CYCLE START')
+    await waitStatus(page, 'Ready')
+  }
+  assert.deepEqual(await readout(page), ['304.000', '208.000'])
+  for (const code of ['G18', 'G40', 'G97']) await has(code)
+  await shot(page, 'st10-desktop')
+  await click('Open door')
+  await waitStatus(page, 'Door open')
+  await page.waitForTimeout(1200)
+  await shot(page, 'st10-door')
+  await click('Close door')
+  await page.waitForTimeout(1200)
+  await waitStatus(page, 'Ready')
+
+  // Turn the stepped shaft and measure two of its diameters.
+  await page.locator('.speed select').selectOption('20')
+  await click('CYCLE START')
+  await waitStatus(page, 'Running')
+  await waitStatus(page, 'Complete')
+  await click('Profile')
+  await page.waitForTimeout(1200)
+  await click('Measure surface')
+  const box = await page.locator('.world canvas').boundingBox()
+  // The view is centered between the jaws and the front face, 50 mm from each.
+  const probe = async (dx) => page.mouse.click(box.x + box.width / 2 + dx, box.y + box.height / 2)
+  const read = async (n) => {
+    const text = await page.locator('.probe code').nth(n).innerText()
+    return { od: Number(text.match(/OD Ø([\d.]+)/)[1]), z: Number(text.match(/Z (-?[\d.]+)/)[1]) }
+  }
+  await probe(0)
+  const a = await read(0)
+  await probe(110)
+  const b = await read(1)
+  for (const { od, z } of [a, b]) {
+    const step = shaft.find(([from, to]) => z < from - 0.5 && z > to + 0.5)
+    if (step) assert.ok(Math.abs(od - step[2]) < 0.03, 'Ø' + od + ' at Z' + z)
+  }
+  assert.ok(a.od > b.od && b.z > a.z, JSON.stringify([a, b]))
+  await shot(page, 'st10-measured')
+  await click('End measurement')
+  console.log('Turned the stepped shaft and measured it:', JSON.stringify([a, b]))
+
+  // New bar, tailstock by hand, quill by M code, key and foot switch.
+  await click('Setup')
+  await page.getByLabel('Tailstock position').fill('90')
+  assert.match(await page.locator('.tailstock-body').innerText(), /145 to 653/)
+  assert.ok(await labeled(page, 'Move and clamp').isDisabled())
+  await page.getByLabel('L Stick-out').fill('150')
+  assert.match(await page.locator('.stock-center code').innerText(), /Z \+50.000/)
+  await click('Open chuck')
+  await click('Replace and clamp')
+  await waitStatus(page, 'Ready')
+  await click('Setup')
+  await page.getByLabel('Tailstock position').fill('200')
+  await click('Move and clamp')
+  await shot(page, 'st10-setup')
+  await click('Cancel')
+  await click('DIAGNOSTIC')
+  await has('RETRACTED')
+  await mdi('M21')
+  await click('DIAGNOSTIC')
+  await has('HOLDING')
+  await click('Inside')
+  await page.waitForTimeout(900)
+  await shot(page, 'st10-tailstock')
+  await mdi('M22')
+  await click('DIAGNOSTIC')
+  await has('RETRACTED')
+  await page.locator('button.key[data-name="TS LEFT"]').hover()
+  await page.mouse.down()
+  await page.waitForTimeout(300)
+  await page.mouse.up()
+  const quill = await screen(page).locator('.display-content').innerText()
+  assert.match(quill, /Tailstock quill\s+([\d.]+ mm|HOLDING)/)
+  console.log('Bar change, tailstock and quill passed')
+
+  // The arrow keys jog X and Z.
+  await mdi('M22')
+  await mdi('G28 U0 W0')
+  await click('HANDLE JOG')
+  await click('.1 100.')
+  const [x0, z0] = (await readout(page)).map(Number)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowLeft')
+  const [x1, z1] = (await readout(page)).map(Number)
+  assert.ok(x1 < x0 && z1 < z0, [x0, z0, x1, z1].join())
+
+  // Tool geometry from a measured diameter.
+  await click('OFFSET')
+  await has('X Geom Ø')
+  await page.keyboard.type('50')
+  await click('X DIAMETER MEASURE')
+  assert.equal((await readout(page))[0], '50.000')
+  await click('OFFSET')
+  await has('X Wear Ø')
+  await checkScreens(page)
+  await click('GRAPHICS')
+  await page.locator('.graphics-view svg path').first().waitFor()
+  await shot(page, 'st10-graphics')
+  await click('Guide')
+  await page.getByRole('dialog', { name: 'Guide' }).getByText('Chuck and tailstock').first().waitFor()
+  await click('Close')
+  if (!offline) await page.setViewportSize({ width: 1280, height: 720 })
+  await click('MEMORY')
+  await shot(page, 'st10-laptop')
+  await page.close()
+  console.log('Jog, offsets, measuring keys, screens and guide of the ST-10 passed')
+}
+async function st10ToolChange() {
+  const page = await lathe({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  const click = (name) => button(page, name)
+  await click('Inside')
+  await page.locator('.speed select').selectOption('0.25')
+  const hold = await labeled(page, 'FEED HOLD').first().elementHandle()
+  await click('MDI')
+  await page.keyboard.type('T0707')
+  await page.keyboard.press('Enter')
+  await click('CYCLE START')
+  await page.waitForFunction((el) => {
+    if (document.querySelector('progress').value < 0.4) return false
+    el.click()
+    return true
+  }, hold)
+  await waitStatus(page, 'Held')
+  const progress = () => page.locator('progress').evaluate((bar) => bar.value)
+  const held = await progress()
+  assert.ok(held < 0.9, 'Missed the turning turret')
+  await shot(page, 'st10-index-held')
+  await page.waitForTimeout(400)
+  assert.equal(await progress(), held)
+  await click('CYCLE START')
+  await waitStatus(page, 'Ready')
+  await screen(page).getByText('T0707', { exact: true }).first().waitFor()
+  await shot(page, 'st10-index-done')
+  await page.close()
+  console.log('Turret index and feed hold passed')
+}
+async function st10Mobile() {
+  const page = await lathe({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const tap = (name) => labeled(page, name).first().tap()
+  await shot(page, 'st10-phone')
+  await tap('Enlarge keys')
+  const modal = page.getByRole('dialog')
+  await labeled(modal, 'HANDLE JOG').tap()
+  await tap('Jog')
+  await labeled(modal, '-X').tap()
+  await shot(page, 'st10-phone-jog')
+  assert.ok(parseFloat(await modal.locator('.axis-read').first().locator('span').textContent()) < 304)
+  await tap('Close')
+  await checkScreens(page)
+  for (const [width, height] of [
+    [375, 667],
+    [768, 1024],
+    [1024, 768],
+    [844, 390],
+    [667, 375],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(200)
+    const data = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      screen: document.querySelector('.bezel').getBoundingClientRect().width,
+      keys: document.querySelector('.keypad').getBoundingClientRect().width,
+      machine: document.querySelector('.world canvas').getBoundingClientRect().height,
+    }))
+    assert.ok(data.width <= width + 1, JSON.stringify(data))
+    assert.ok(data.screen > 196 && data.keys > 196 && data.machine > 200, JSON.stringify(data))
+    await shot(page, 'st10-' + width + 'x' + height)
+    await tap('Setup')
+    await shot(page, 'st10-setup-' + width + 'x' + height)
+    const fits = await page
+      .locator('.modal-setup')
+      .evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)
+    assert.ok(fits, 'Setup controls clipped at ' + width + 'x' + height)
+    await tap('Cancel')
+  }
+  await page.close()
+  console.log('ST-10 touch and responsive layout checks passed')
+}
 try {
   // Name sections on the command line to run them as separate, independent processes.
   const sections = {
@@ -706,7 +929,9 @@ try {
     toolChange,
     fanucDesktop,
     fanucToolChange,
-    ...(offline ? {} : { mobile, fanucMobile }),
+    st10Desktop,
+    st10ToolChange,
+    ...(offline ? {} : { mobile, fanucMobile, st10Mobile, signIn }),
   }
   const chosen = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
   for (const name of chosen) assert.ok(Object.hasOwn(sections, name), 'Unknown section ' + name)

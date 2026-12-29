@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react'
 import { pad, type MachineSpec } from './cnc/machine'
-import { icutSamples, samples, type NCProgram } from './cnc/programs'
-import { st10Samples } from './cnc/lathePrograms'
+import { icutSamples, samples, st10Samples, type NCProgram } from './cnc/programs'
 import type { Operator } from './panel/operator'
 import { Controls, KeypadView } from './panel/Controls'
 import { Pendant } from './panel/pendant'

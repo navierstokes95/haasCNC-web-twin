@@ -208,41 +208,99 @@ export const fanucGuide: Guide = [
 ]
 export const st10Guide: Guide = [
   [
-    'Run a lathe sample',
+    'Run a sample',
     [
       [
         'Start',
-        'Press the play button at the bottom left or CYCLE START on the panel. The ST-10 starts powered on and homed with a Ø60 × 100 mm aluminum bar clamped in the 3-jaw chuck.',
+        'Press the play button at the bottom left or CYCLE START on the panel. The lathe starts powered on and at machine zero, with a Ø60 mm aluminum bar 100 mm out of the jaws.',
       ],
       [
-        'Diameter Mode',
-        'X coordinates are programmed and displayed in Diameter (Ø mm), with X0 on the spindle centerline and Z0 at the front face of the bar stock (-Z toward the chuck).',
+        'Diameters',
+        'X is programmed and shown as a diameter. X0 is the spindle centerline and Z0 the front face of the bar. Z− goes to the chuck.',
       ],
       [
-        'Canned Cycles',
-        'Supports G71/G70 OD & ID rough/finish, G72 face roughing, G74 peck drilling, G75 grooving/parting, G76 multi-pass threading, G96/G50 Constant Surface Speed, and T0101–T1212 turret indexing.',
+        'Pause',
+        'FEED HOLD stops the feed while the spindle keeps turning. CYCLE START resumes and RESET cancels the program.',
       ],
       [
-        'Setup & Chuck',
-        'Open Setup in the 3D view, press Open chuck, adjust bar diameter (20–150 mm), stickout (40–220 mm) and material, then press Replace and clamp.',
+        'Emergency stop',
+        'The red button also stops the spindle. Press it again to release it, then press RESET.',
       ],
       [
-        'Inspect',
-        'While stopped, choose Profile view (Top button) to inspect the turned diameters and lengths along Z.',
+        'Measuring',
+        'While stopped, choose Profile, press the ruler and select two points on the part to read diameters and Z positions.',
+      ],
+      [
+        'Start again',
+        'RESET keeps the axis positions and the cut part. To start from scratch, choose Restore machine and workpiece in Settings.',
       ],
     ],
   ],
   [
-    'Turret & Jogging',
+    'Chuck and tailstock',
     [
       [
-        '12-Station Turret',
-        'T0101 OD Rough, T0202 OD Finish, T0303 OD Groove, T0404 OD Thread, T0505 Center Drill, T0606 Ø12 Drill, T0707 Ø20 Drill, T0808 Boring Bar, T1212 Parting Blade.',
+        'Change the bar',
+        'Open Setup, choose diameter, stick-out and material, then press Open chuck and Replace and clamp. For another stick-out, enter the Z shown there in the work offset.',
       ],
       [
-        'Manual Jog',
-        'Press HANDLE JOG and use ±X or ±Z (Y is disabled on the 2-axis ST-10). Incremental U/W moves are supported in MDI and programs.',
+        'Tailstock body',
+        'It is moved and clamped by hand. Enter the distance from the jaw face to the live center in Setup and press Move and clamp.',
+      ],
+      [
+        'Quill',
+        'M21 advances the quill until it holds the part and M22 retracts it. The right half of the foot switch does the same. Hold a TS key to move it by hand. The travel is 95 mm.',
+      ],
+      ['Foot switch', 'In Overview, click the left treadle for the chuck and the right one for the quill.'],
+    ],
+  ],
+  [
+    'Turret and offsets',
+    [
+      [
+        'Stations',
+        'T01 turning, T02 finishing, T03 groove 3 mm, T04 thread, T05 center drill, T06 drill 12 mm, T07 drill 20 mm, T08 boring bar, T09 inside groove, T10 inside thread, T11 tap M14×2, T12 parting blade.',
+      ],
+      [
+        'T words',
+        'T0101 selects station 1 with offset 1 and T0100 cancels the offset. Move clear of the part, chuck and tailstock before the turret turns.',
+      ],
+      [
+        'Manual feed',
+        'Press HANDLE JOG, choose ±X or ±Z and drag the handle. The lathe has no Y axis. TURRET FWD and REV index the turret.',
+      ],
+      [
+        'Tool geometry',
+        'OFFSET steps through tool geometry, tool wear and work offsets. For X, take a cut, type the measured diameter and press X DIAMETER MEASURE. For Z, touch the face and press Z FACE MEASURE.',
+      ],
+      [
+        'Nose radius',
+        'G41 and G42 use the radius and tip direction of the offset. Without them, tapers and arcs come out slightly wrong, as on a real lathe.',
       ],
     ],
+  ],
+  [
+    'Programs',
+    [
+      [
+        'Cycles',
+        'G70 to G76 finish, rough, groove and thread. G81 to G85 drill, tap and bore on the centerline. G90, G92 and G94 are single turning, threading and facing cycles, so U and W are the incremental addresses.',
+      ],
+      [
+        'Speed and feed',
+        'G96 S is a surface speed in m/min, limited by G50 S. G97 S is in rpm. F is in mm per revolution with G99 and in mm/min with G98.',
+      ],
+      [
+        'Subprograms',
+        'M98 P1007 calls program O01007 from the list and M97 a line of the same program. M99 returns.',
+      ],
+      ...haasGuide[2][1],
+    ],
+  ],
+  [
+    'Shortcuts',
+    haasGuide[3][1].map(([key, text]): [string, string] =>
+      text.includes('X / Y') ? ['↑ ↓ / ← →', 'Move the cursor. In jog mode, move X / Z'] : [key, text],
+    ),
   ],
 ]

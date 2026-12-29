@@ -4,7 +4,7 @@
 
 **[ブラウザでシミュレーターを開く](https://haasvf2-web.vercel.app/)**　·　[操作ガイド](docs/operation.md)　·　[ライセンス](#ライセンスと再利用)
 
-> **画面の表示と操作ガイドは英語になりました。** 下の説明にある 段取り は **Setup**、全体・機内・加工部・上面 は **Overview / Inside / Cutting / Top**、操作ガイド は **Guide** と表示されます。左上の機種名から、FANUC 31i-B Plus 風の操作盤を備えた Hyundai WIA i-CUT 4000 も選べます。詳細は [英語版 README](README.md) と [FANUC ガイド](docs/fanuc-31i.md) を参照してください。この README は VF-2 の説明です。
+> **画面の表示と操作ガイドは英語になりました。** 下の説明にある 段取り は **Setup**、全体・機内・加工部・上面 は **Overview / Inside / Cutting / Top**、操作ガイド は **Guide** と表示されます。左上の機種名から、FANUC 31i-B Plus 風の操作盤を備えた Hyundai WIA i-CUT 4000 も選べます。詳細は [英語版 README](README.md) と [FANUC ガイド](docs/fanuc-31i.md) を参照してください。旋盤 ST-10 の詳細は [ST-10 ガイド](docs/haas-st10.md) にあります。この README は VF-2 の説明です。
 
 Haas VF-2 を参考に独立開発した、ブラウザで動く非公式の 3 軸マシニングセンタシミュレーターです。Haas Automation, Inc. との提携はなく、同社の協賛・公認も受けていません。
 

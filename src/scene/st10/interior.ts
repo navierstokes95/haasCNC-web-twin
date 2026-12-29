@@ -1,84 +1,98 @@
 import * as T from 'three'
 import { batch, bolt, box, cylinder, group, m, metal } from '../parts'
-import { CHUCK } from '../../cnc/machine'
+import { LATHE } from '../../cnc/machine'
+import { rod, PAN_Y } from './chuck'
+import { BULKHEAD_X, FRONT_Z, JAW_X, TILT } from './layout'
+
+// Working area behind the door. Page 7 of the drawing gives its cross-section:
+// rear wall, 45 degree bed and the sloping chip pan.
+export const REAR_Z = -618
+export const END_X = 950
+export const CEILING = 1593
+// Distance from the spindle axis to the slide ways, square to the bed.
+export const WAY_Z = -330
 
 export function st10Interior(parent: T.Group) {
   const root = group(parent)
-  const staticMesh = group(root)
-  const sy = CHUCK.spindleHeight
-
-  const sheetStainless = metal(0xcfd6de, 0.66, 0.32)
-  const sheetEnamel = metal(0xdde2e7, 0.2, 0.46)
-  const bedCast = metal(0x2d333b, 0.48, 0.54)
-
-  // Rear & top stainless steel interior enclosure splash walls
-  box(staticMesh, sheetEnamel, 1460, 1080, 28, 60, 1270, -490)
-  box(staticMesh, sheetEnamel, 1460, 28, 960, 60, 1795, -30)
-  // Overhead LED worklight bar fixture inside ceiling
-  box(staticMesh, m.dark, 680, 26, 56, 40, 1772, 260, 4)
+  const fixed = group(root)
+  const sheet = metal(0xdde2e7, 0.2, 0.46),
+    stainless = metal(0xc6cdd5, 0.66, 0.34),
+    cast = metal(0x3a424b, 0.48, 0.54)
+  const y = LATHE.spindleHeight
+  const left = BULKHEAD_X,
+    width = END_X - left,
+    middle = (END_X + left) / 2
+  box(fixed, sheet, width, CEILING - PAN_Y, 10, middle, (CEILING + PAN_Y) / 2, REAR_Z - 5)
+  box(fixed, sheet, width, 10, FRONT_Z - REAR_Z - 60, middle, CEILING + 5, (FRONT_Z + REAR_Z) / 2 - 20)
   box(
-    staticMesh,
+    fixed,
+    sheet,
+    10,
+    CEILING - PAN_Y,
+    FRONT_Z - REAR_Z - 50,
+    END_X + 5,
+    (CEILING + PAN_Y) / 2,
+    (FRONT_Z + REAR_Z) / 2 - 20,
+  )
+  // Bulkhead with the spindle nose.
+  box(
+    fixed,
+    sheet,
+    12,
+    CEILING - PAN_Y,
+    FRONT_Z - REAR_Z - 50,
+    left - 6,
+    (CEILING + PAN_Y) / 2,
+    (FRONT_Z + REAR_Z) / 2 - 20,
+  )
+  rod(fixed, cast, left, left + 24, 105, y)
+  rod(fixed, m.satin, left + 24, JAW_X + LATHE.spindleFace - LATHE.jawFace, 88, y)
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * Math.PI) / 4
+    bolt(fixed, left + 24, y + 96 * Math.cos(a), 96 * Math.sin(a), 6, 'right')
+  }
+  // Work light under the ceiling.
+  box(
+    fixed,
     new T.MeshStandardMaterial({ color: 0xf8fbff, emissive: 0xdff0ff, emissiveIntensity: 0.75 }),
     620,
-    8,
-    34,
-    40,
-    1757,
-    260,
+    10,
+    36,
+    middle - 120,
+    CEILING - 8,
+    180,
   )
+  // Slant bed with the two linear guides of the Z axis.
+  const bed = group(fixed, 0, y, 0)
+  bed.rotation.x = TILT
+  box(bed, cast, width - 30, 590, 130, middle, 245, WAY_Z - 85, 6)
+  for (const at of [130, 480]) box(bed, m.chrome, width - 60, 24, 24, middle, at, WAY_Z - 10)
+  // Sloping sheets lead chips and coolant to the conveyor.
+  const rear = box(fixed, stainless, width, 8, 470, middle, 740, -390)
+  rear.rotation.x = Math.PI / 6
+  const front = box(fixed, stainless, width, 8, 120, middle, 646, 235)
+  front.rotation.x = -0.5
+  // Ways of the tailstock.
+  box(fixed, cast, END_X - JAW_X - 60, 56, 190, (END_X + JAW_X + 60) / 2, y - 306, -20, 4)
+  for (const z of [-90, 50])
+    box(fixed, m.chrome, END_X - JAW_X - 70, 8, 26, (END_X + JAW_X + 70) / 2, y - 274, z)
+  box(fixed, m.carbon, width, 10, 300, middle, PAN_Y - 45, 60)
+  batch(fixed)
 
-  // Slanted stainless chip-wash pan funnelling swarf down into the front auger trough
-  const rearSlope = box(staticMesh, sheetStainless, 1440, 18, 520, 60, 765, -245)
-  rearSlope.rotation.x = 0.42
-  const frontSlope = box(staticMesh, sheetStainless, 1440, 18, 300, 60, 710, 310)
-  frontSlope.rotation.x = -0.34
-  box(staticMesh, m.carbon, 1450, 70, 220, 60, 625, 110)
-
-  // Left Spindle Headstock Bulkhead & Labyrinth Chuck Guard Ring
-  box(staticMesh, sheetEnamel, 280, 1040, 960, -520, 1250, -20, 6)
-  // Heavy cast spindle nose boss protruding through stainless bulkhead (cylinder: r, h, x, y, z)
-  cylinder(staticMesh, bedCast, 142, 130, -335, sy, 0).rotation.z = Math.PI / 2
-  cylinder(staticMesh, m.satin, 122, 34, -262, sy, 0).rotation.z = Math.PI / 2
-  // Circular stainless chuck splash guard shroud (upper & rear arc around chuck)
-  for (let i = -2; i <= 5; i++) {
-    const a = (i / 5) * Math.PI * 0.65 + Math.PI * 0.2
-    const seg = box(staticMesh, sheetStainless, 110, 8, 52, -235, sy + Math.sin(a) * 148, Math.cos(a) * 148)
-    seg.rotation.x = -a
+  // Chip conveyor belt with cleats, running to the outlet on the right.
+  const belt = group(root)
+  const plate = metal(0x7c868f, 0.75, 0.4)
+  const pitch = 76
+  for (let x = left + pitch; x < END_X - pitch; x += pitch) {
+    box(belt, plate, pitch - 6, 4, 250, x, PAN_Y - 36, 60)
+    box(belt, plate, 5, 18, 250, x, PAN_Y - 28, 60)
+    cylinder(belt, m.gunmetal, 5, 264, x + pitch / 2, PAN_Y - 38, 60).rotation.x = Math.PI / 2
   }
-  for (const y of [860, 1060, 1260, 1480]) {
-    for (const z of [-280, 260]) bolt(staticMesh, -378, y, z, 5, 'right')
+  batch(belt)
+  let way = 0
+  belt.userData.advance = (amount: number) => {
+    way = (((way + amount * 60) % pitch) + pitch) % pitch
+    belt.position.x = way
   }
-
-  // True 45-degree Slant-Bed Cast-Iron Monoblock & Tailstock Lower Guideways
-  const slant = group(staticMesh, 115, sy + 55, -245)
-  slant.rotation.x = Math.PI / 4
-  box(slant, bedCast, 1040, 150, 360, 0, -70, 0, 8)
-  // Upper & lower precision-ground linear rail pairs for turret Z-saddle
-  for (const zRail of [-135, 115]) {
-    box(slant, m.chrome, 1010, 18, 22, 0, 12, zRail)
-    for (let bx = -460; bx <= 460; bx += 92) {
-      cylinder(slant, m.dark, 3.5, 4, bx, 22, zRail)
-    }
-  }
-
-  // Dedicated lower horizontal/angled tailstock guideway bed along spindle axis
-  box(staticMesh, bedCast, 760, 95, 185, 220, sy - 185, -35, 6)
-  for (const zWay of [-95, 25]) {
-    box(staticMesh, m.satin, 740, 16, 20, 220, sy - 132, zWay)
-  }
-
-  batch(staticMesh)
-
-  // Rotating spiral chip auger screw in the bottom trough (world.ts rotates auger.rotation.x)
-  const auger = group(root, 50, 650, 110)
-  cylinder(auger, m.gunmetal, 20, 1360, 0, 0, 0).rotation.z = Math.PI / 2
-  const flightMat = metal(0x9aa3ad, 0.78, 0.3)
-  for (let i = -620; i <= 620; i += 56) {
-    const vane = cylinder(auger, flightMat, 54, 7, i, 0, 0)
-    vane.rotation.z = Math.PI / 2 + 0.32
-    vane.rotation.y = i * 0.04
-  }
-  batch(auger)
-
-  return auger
+  return belt
 }

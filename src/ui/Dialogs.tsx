@@ -16,7 +16,7 @@ import type { Operator } from '../panel/operator'
 import { machineOf } from '../machines'
 import { programTitle } from '../cnc/programs'
 import { MAX_CHARS, ProgramError } from '../cnc/planner'
-import { clock } from '../cnc/machine'
+import { clock, isLathe } from '../cnc/machine'
 import { Setup } from './Setup'
 import './dialogs.css'
 
@@ -365,7 +365,7 @@ function Confirm({ s }: Props) {
     restore = s.dialog === 'restore'
   const name = s.mode === 'MDI' ? 'MDI' : s.library[s.listIndex]?.name
   const message = restore
-    ? 'This restores the axis positions, tools, offsets, part count, vise and stock. The selected program, saved files and MDI contents are kept.'
+    ? `This restores the axis positions, tools, offsets, part count, ${isLathe(s.spec) ? 'chuck, tailstock' : 'vise'} and stock. The selected program, saved files and MDI contents are kept.`
     : release
       ? 'Remove T' + s.modal.tool + ' from the spindle?'
       : 'Erase ' + name + '?'

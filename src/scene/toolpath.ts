@@ -32,7 +32,7 @@ export function previewLines(parent: T.Group, spec: MachineSpec) {
         for (const p of [s.from, s.to]) {
           const q = tip(p, s.tool, center, spec)
           if (lathe) {
-            coords[Number(s.kind === 'feed')].push(q.z, q.x, 1.5)
+            coords[Number(s.kind === 'feed')].push(q.z, q.x, 0)
           } else {
             coords[Number(s.kind === 'feed')].push(q.x, q.z, -q.y)
           }

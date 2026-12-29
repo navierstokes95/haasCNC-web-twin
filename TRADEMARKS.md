@@ -3,7 +3,7 @@
 This simulator is an independent educational project. Haas Automation, Inc.,
 Hyundai WIA Corporation and FANUC Corporation have no affiliation with this
 project and have not sponsored, endorsed or approved it. References to Haas,
-VF-2, Hyundai WIA, i-CUT, FANUC and Series 31i identify the machines and
+VF-2, ST-10, Hyundai WIA, i-CUT, FANUC and Series 31i identify the machines and
 controls studied. No manufacturer logos, software or firmware are included.
 
 ## What the MIT License covers
@@ -30,7 +30,7 @@ This notice adds no conditions to the MIT License.
 
 本シミュレーターは学習用に独立して開発しました。Haas Automation, Inc.、
 Hyundai WIA、FANUC との提携関係はなく、各社の協賛・推奨・公認も受けていません。
-Haas、VF-2、Hyundai WIA、i-CUT、FANUC、Series 31i という名称は、
+Haas、VF-2、ST-10、Hyundai WIA、i-CUT、FANUC、Series 31i という名称は、
 参考にした機種と制御装置を示すために使用しています。
 
 MIT ライセンスは、開発者が許諾する権限を持つ独自のコード、文書、

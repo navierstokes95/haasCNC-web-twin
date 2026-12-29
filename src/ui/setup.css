@@ -486,3 +486,104 @@
     justify-content: stretch;
   }
 }
+.tailstock-body {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px solid #dae2ea;
+  border-radius: 10px;
+  color: #324357;
+  font-size: 13px;
+}
+.tailstock-body > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.tailstock-body label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+.tailstock-body input {
+  width: 92px;
+  height: 36px;
+  padding: 0 9px;
+  color: #152d45;
+  background: white;
+  border: 1px solid #bdcad8;
+  border-radius: 7px;
+  text-align: right;
+  font-size: 16px;
+}
+.tailstock-body input:focus {
+  outline: 2px solid #3170b6;
+  outline-offset: 1px;
+}
+.tailstock-body input:invalid {
+  border-color: #b52232;
+  background: #fff4f4;
+}
+/* Lathe: two dimensions with longer names, and the tailstock below. */
+.blank-fields.bar label b {
+  width: 14px;
+}
+@media (min-width: 621px) and (min-height: 601px), (min-height: 761px) {
+  .blank-fields.bar label {
+    grid-template-columns: 84px 1fr auto 54px;
+  }
+}
+@media (max-height: 760px), (max-width: 620px) {
+  .tailstock-body {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .tailstock-body > div {
+    flex-wrap: nowrap;
+    gap: 7px;
+  }
+  .tailstock-body label {
+    gap: 5px;
+    line-height: 1.2;
+  }
+  .tailstock-body input {
+    width: 60px;
+    height: 32px;
+    padding: 0 5px;
+    margin-left: auto;
+  }
+  .tailstock-body button {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .tailstock-body p:not(.setup-reason),
+  .bar-hint {
+    display: none;
+  }
+}
+@media (max-width: 620px) and (orientation: portrait) and (max-height: 760px) {
+  .blank-fields.bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bar-options .blank-drawing,
+  .bar-options .blank-placeholder {
+    height: 96px;
+  }
+}
+@media (min-width: 550px) and (max-height: 600px) and (orientation: landscape) {
+  .blank-fields.bar label {
+    grid-template-columns: 74px minmax(0, 1fr) auto 43px;
+  }
+  .bar-options .blank-drawing,
+  .bar-options .blank-placeholder {
+    max-height: 130px;
+  }
+  .tailstock-body {
+    grid-column: 1/-1;
+    grid-row: 4;
+  }
+}

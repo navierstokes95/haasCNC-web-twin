@@ -215,7 +215,26 @@ export const keyHelp: Record<string, string> = {
   LEFT: 'Left',
   RIGHT: 'Right',
 }
-export function explanation(key: string) {
+// Keys with another task on the lathe.
+const latheHelp: Record<string, string> = {
+  RECOVER: 'Check the turret state',
+  'X DIAMETER MEASURE': 'Set the X geometry of the tool. Type the measured diameter first',
+  'Z FACE MEASURE':
+    'Set the Z geometry of the tool at the current position, or the work zero on the work page',
+  'NEXT TOOL': 'Index to the next station, or to the number typed',
+  'TURRET FWD': 'Index to the next station',
+  'TURRET REV': 'Index to the previous station',
+  OFFSET: 'Switch between tool geometry, tool wear and work offsets',
+  'CHIP FWD': 'Run the chip conveyor forward',
+  'CHIP STOP': 'Stop the chip conveyor',
+  'CHIP REV': 'Run the chip conveyor in reverse',
+  'TS LEFT': 'Hold to move the tailstock quill towards the chuck',
+  'TS RIGHT': 'Hold to move the tailstock quill away from the chuck',
+  'TS RAPID': 'Rapid speed on / off for the TS keys',
+}
+export function explanation(key: string, lathe = false) {
+  if (lathe && latheHelp[key]) return latheHelp[key]
+  if (lathe && /^[+-]Y$/.test(key)) return 'Not fitted on this machine'
   if (keyHelp[key]) return keyHelp[key]
   if (/^[+-][XYZ]$/.test(key)) return 'Jog ' + key[1] + ' in the ' + key[0] + ' direction'
   if (key.startsWith('TS ') || /^[+-]C$/.test(key)) return 'Not fitted on this machine'

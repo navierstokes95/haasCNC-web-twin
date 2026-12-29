@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Operator } from '../panel/operator'
+import { LathePendant } from '../panel/lathePendant'
 import { createWorld, type World } from '../scene/world'
 import { clock, fmt, AXES, isLathe, type Point } from '../cnc/machine'
 import type { View } from '../cnc/types'
@@ -119,6 +120,7 @@ export function Scene({ s }: Props) {
       else if (what === 'panel') s.open('screen')
       else if (what === 'keypad') s.open('keypad')
       else if (what === 'chuck') s.toggleVise()
+      else if (what === 'tailstock' && s instanceof LathePendant) s.tailstockPedal()
     }
     const pick = (p: Point) => measure((previous) => (previous?.length === 1 ? [previous[0], p] : [p]))
     try {
@@ -200,7 +202,11 @@ export function Scene({ s }: Props) {
         </div>
         <button
           className={'soft setup-button' + (s.viseOpen ? ' vise-open' : '')}
-          title={lathe ? 'Change bar stock, open or close the chuck' : 'Change the workpiece, open or close the vise'}
+          title={
+            lathe
+              ? 'Change bar stock, open or close the chuck'
+              : 'Change the workpiece, open or close the vise'
+          }
           aria-haspopup="dialog"
           onClick={() => s.open('setup')}
         >

@@ -11,8 +11,23 @@ import {
   Usb,
 } from 'lucide-react'
 import { type Pendant, offsetFields } from './pendant'
+import { latheGeometry, latheWear } from './lathePendant'
 import { activeCodes } from '../cnc/planner'
-import { AXES, defaultBlank, fmt, clock, isLathe, pad, point, STEPS, stockOrigin, subtract, tip, type Point } from '../cnc/machine'
+import { latheCodes } from '../cnc/lathePlanner'
+import {
+  AXES,
+  defaultBlank,
+  fmt,
+  clock,
+  isLathe,
+  pad,
+  point,
+  STEPS,
+  stockOrigin,
+  subtract,
+  tip,
+  type Point,
+} from '../cnc/machine'
 import type { Mode } from '../cnc/types'
 import { Traces } from './Traces'
 import './screen.css'
@@ -54,6 +69,24 @@ const desc: Record<string, string> = {
   G82: 'Spot Drill',
   G83: 'Peck Drill',
 }
+// The same numbers mean other things on a lathe.
+const latheDesc: Record<string, string> = {
+  ...desc,
+  G32: 'Thread Path',
+  G40: 'Nose Comp Off',
+  G41: 'Nose Comp Left',
+  G42: 'Nose Comp Right',
+  G80: 'Cycle Cancel',
+  G81: 'Drill',
+  G82: 'Spot Drill',
+  G83: 'Peck Drill',
+  G84: 'Tapping',
+  G85: 'Boring',
+  G90: 'Turning Cycle',
+  G92: 'Thread Cycle',
+  G94: 'Facing Cycle',
+}
+const codesOf = (s: Pendant) => (isLathe(s.spec) ? latheCodes(s.modal) : activeCodes(s.modal))
 function Time() {
   const [value, setValue] = useState(new Date())
   useEffect(() => {
@@ -158,11 +191,27 @@ function EndMill({ kind }: { kind?: string }) {
     </svg>
   )
 }
+// Insert of a turning tool. Drills and the tap keep the drawing above.
+function Insert({ kind, width }: { kind: string; width?: number }) {
+  const outline = width
+    ? 'M9 20H16V79H9Z'
+    : kind === 'Thread'
+      ? 'M2 52H23L12.5 79Z'
+      : kind === 'OD Finish'
+        ? 'M22 38 13 58 3 79 12 58Z'
+        : 'M3 79 5 60 24 57 22 76Z'
+  return (
+    <svg className="tool-illustration" viewBox="0 0 25 80" aria-hidden="true">
+      <path d="M7 2H19V56H7Z" fill="#4a5868" stroke="#2b3645" />
+      <path d={outline} fill="#d2a126" stroke="#6b5010" />
+    </svg>
+  )
+}
 function ProgramInfo({ s }: Props) {
   const m = s.modal,
     lathe = isLathe(s.spec),
     t = s.spec.tools[m.tool - 1],
-    codes = activeCodes(m)
+    codes = codesOf(s)
   return (
     <div className="program-info">
       <div className="pane active-codes">
@@ -171,13 +220,15 @@ function ProgramInfo({ s }: Props) {
           {codes.slice(0, 6).map((code) => (
             <div key={code}>
               <b>{code}</b>
-              <span>{desc[code] ?? (code.includes('H') ? 'Length' : 'Work Offset')}</span>
+              <span>
+                {(lathe ? latheDesc : desc)[code] ?? (code.includes('H') ? 'Length' : 'Work Offset')}
+              </span>
             </div>
           ))}
           <div>
-            <b>{lathe ? (m.css ? 'G96' : 'G97') : codes[6]}</b>
-            <b>{lathe ? (m.feedPerRev ? 'G99' : 'G98') : codes[7]}</b>
-            <b>{lathe ? 'T' + pad(m.tool) + pad(m.h) : 'T' + pad(m.tool)}</b>
+            <b>{codes[6]}</b>
+            <b>{codes[7]}</b>
+            <b>{lathe ? codes[8] : 'T' + pad(m.tool)}</b>
           </div>
         </div>
       </div>
@@ -190,7 +241,11 @@ function ProgramInfo({ s }: Props) {
           {t && (
             <>
               <b>{lathe && t.width ? 'W' + t.width : 'Ø' + t.diameter}</b>
-              <EndMill kind={t.kind} />
+              {lathe && t.kind !== 'Tap' && !t.kind.endsWith('Drill') ? (
+                <Insert kind={t.kind} width={t.width} />
+              ) : (
+                <EndMill kind={t.kind} />
+              )}
             </>
           )}
         </section>
@@ -211,12 +266,14 @@ function ProgramInfo({ s }: Props) {
         ) : (
           <span>
             {m.comp
-              ? 'G' +
-                m.comp.code +
-                ' D' +
-                pad(m.comp.d) +
-                ' · Ø' +
-                fmt(s.offsets.tools[m.comp.d - 1].diameter + s.offsets.tools[m.comp.d - 1].diaWear)
+              ? lathe
+                ? 'G' + m.comp.code + ' · R' + fmt(noseRadius(s))
+                : 'G' +
+                  m.comp.code +
+                  ' D' +
+                  pad(m.comp.d) +
+                  ' · Ø' +
+                  fmt(s.offsets.tools[m.comp.d - 1].diameter + s.offsets.tools[m.comp.d - 1].diaWear)
               : s.active && s.segment?.kind === 'atc'
                 ? 'ATC  ·  T' + s.segment.tool
                 : s.singleBlock
@@ -234,6 +291,10 @@ function ProgramInfo({ s }: Props) {
       </div>
     </div>
   )
+}
+function noseRadius(s: Pendant) {
+  const entry = s.offsets.tools[s.modal.h - 1]
+  return (entry?.radius ?? 0) + (entry?.radiusWear ?? 0)
 }
 function Data({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -261,7 +322,9 @@ function Monitor({ s }: Props) {
   return (
     <div className="monitor">
       <div className="pane spindle">
-        <Bar onClick={() => s.show('current')}>Main Spindle</Bar>
+        <Bar onClick={() => s.show('current')}>
+          {s.spec.power ? 'Spindle Load ' + Math.round(s.load) + '%' : 'Main Spindle'}
+        </Bar>
         <Data
           rows={[
             [s.modal.spindle === -1 ? 'CCW RPM' : lathe && s.modal.css ? 'CSS RPM' : 'Speed', s.rpm + ' RPM'],
@@ -273,7 +336,7 @@ function Monitor({ s }: Props) {
           <span>S {s.spindleOverride}%</span>
           <span>R {s.rapidOverride}%</span>
         </div>
-        {meter((s.rpm / s.spec.maxRpm) * 100)}
+        {meter(s.spec.power ? s.load : (s.rpm / s.spec.maxRpm) * 100)}
       </div>
       <div className="pane readout">
         <Bar onClick={() => s.show('position')}>
@@ -283,7 +346,7 @@ function Monitor({ s }: Props) {
         <div className="readout-axes">
           {axes.map((a) => (
             <div key={a}>
-              <strong>{lathe && a === 'x' ? 'X Ø' : a.toUpperCase()}</strong>
+              <strong>{lathe && a === 'x' ? 'XØ' : a.toUpperCase()}</strong>
               <b>{fmt(lathe && a === 'x' ? p[a] * 2 : p[a])}</b>
               {meter((Math.abs(s.machine[a]) / Math.max(1, s.spec.travel[a])) * 100)}
             </div>
@@ -342,12 +405,17 @@ function Positions({ s }: Props) {
             s.changed()
           }}
         >
-          <b>{lathe && a === 'x' ? 'X Ø' : a.toUpperCase()}</b>
+          <b>{lathe && a === 'x' ? 'XØ' : a.toUpperCase()}</b>
           <span>{fmt(lathe && a === 'x' ? sets[s.posTab][1][a] * 2 : sets[s.posTab][1][a])}</span>
         </button>
       ))}
     </>
   )
+}
+const latheHeaders = {
+  tool: ['Offset', 'X Geom Ø', 'Z Geometry', 'Radius', 'Tip'],
+  wear: ['Offset', 'X Wear Ø', 'Z Wear', 'Radius Wear'],
+  work: ['WCS', 'X Ø', 'Z'],
 }
 function Offsets({ s }: Props) {
   const lathe = isLathe(s.spec)
@@ -355,22 +423,37 @@ function Offsets({ s }: Props) {
   const rows = work ? s.offsets.work : s.offsets.tools
   const start = work ? 0 : Math.max(0, Math.min(s.row - 3, Math.max(0, rows.length - 9)))
   const axes = s.offsetAxes()
-  const headers = work
-    ? lathe
-      ? ['WCS', 'X (Ø)', 'Z']
-      : ['WCS', 'X', 'Y', 'Z']
-    : lathe
-      ? ['Tool', 'Z Geom', 'Z Wear', 'Nose R', 'X Wear']
+  const headers = lathe
+    ? latheHeaders[s.offsetTab]
+    : work
+      ? ['WCS', 'X', 'Y', 'Z']
       : ['Tool', 'Length', 'Wear', 'Dia', 'Wear']
+  const tabs = lathe
+    ? ([
+        ['tool', 'Tool Geometry'],
+        ['wear', 'Tool Wear'],
+        ['work', 'Work Offsets'],
+      ] as const)
+    : ([
+        ['tool', 'Tool Offsets'],
+        ['work', 'Work Offsets'],
+      ] as const)
+  const values = (r: number) => {
+    if (work) return axes.map((k) => fmt(s.offsets.work[r][k] * (lathe && k === 'x' ? 2 : 1)))
+    const entry = s.offsets.tools[r]
+    if (!lathe) return offsetFields.map((k) => fmt(entry[k]))
+    return (s.offsetTab === 'wear' ? latheWear : latheGeometry).map((k) =>
+      k === 'tip' ? String(entry.tip ?? 0) : fmt(entry[k] ?? 0),
+    )
+  }
   return (
     <>
       <div className="lcd-tabs">
-        <button className={!work ? 'here' : ''} onClick={() => s.switchOffset('tool')}>
-          Tool Offsets
-        </button>
-        <button className={work ? 'here' : ''} onClick={() => s.switchOffset('work')}>
-          Work Offsets
-        </button>
+        {tabs.map(([id, name]) => (
+          <button key={id} className={s.offsetTab === id ? 'here' : ''} onClick={() => s.switchOffset(id)}>
+            {name}
+          </button>
+        ))}
       </div>
       <table className="offsets">
         <thead>
@@ -383,13 +466,10 @@ function Offsets({ s }: Props) {
         <tbody>
           {rows.slice(start, start + 9).map((_, i) => {
             const r = i + start
-            const fields = work
-              ? axes.map((k) => (lathe && k === 'x' ? s.offsets.work[r][k] * 2 : s.offsets.work[r][k]))
-              : offsetFields.map((k) => s.offsets.tools[r][k])
             return (
               <tr key={r} className={r === s.row ? 'row-current' : ''}>
-                <th>{work ? 'G' + (54 + r) : 'T' + pad(r + 1)}</th>
-                {fields.map((value, j) => (
+                <th>{work ? 'G' + (54 + r) : (lathe ? '' : 'T') + pad(r + 1)}</th>
+                {values(r).map((value, j) => (
                   <td key={j}>
                     <button
                       onClick={() => {
@@ -400,7 +480,7 @@ function Offsets({ s }: Props) {
                       }}
                       className={r === s.row && j === s.column ? 'here' : ''}
                     >
-                      {fmt(value)}
+                      {value}
                     </button>
                   </td>
                 ))}
@@ -429,12 +509,30 @@ function Graphics({ s }: Props) {
     return (
       <div className="graphics-view">
         <svg viewBox={[-w, -h, 2 * w, 2 * h].join(' ')}>
-          {/* Chuck jaw silhouette on left (-len + 50) */}
-          <rect x={50 - len - 18} y={-rad - 12} width={18} height={(rad + 12) * 2} fill="#cbd5e1" stroke="#64748b" strokeWidth=".7" />
-          {/* Cylindrical bar stock silhouette */}
-          <rect x={50 - len} y={-rad} width={len} height={rad * 2} fill="#eef3f7" stroke="#9eacba" strokeWidth=".7" />
-          {/* Spindle centerline & Z0 face datum */}
-          <path d={`M${-w} 0H${w} M50 ${-h}V${h}`} stroke="#a2afbc" strokeDasharray="2 1.5" strokeWidth=".6" />
+          <rect
+            x={50 - len - 18}
+            y={-rad - 12}
+            width={18}
+            height={(rad + 12) * 2}
+            fill="#cbd5e1"
+            stroke="#64748b"
+            strokeWidth=".7"
+          />
+          <rect
+            x={50 - len}
+            y={-rad}
+            width={len}
+            height={rad * 2}
+            fill="#eef3f7"
+            stroke="#9eacba"
+            strokeWidth=".7"
+          />
+          <path
+            d={`M${-w} 0H${w} M50 ${-h}V${h}`}
+            stroke="#a2afbc"
+            strokeDasharray="2 1.5"
+            strokeWidth=".6"
+          />
           {preview && <Traces plan={preview} spec={s.spec} />}
           {s.isGraphics && <circle cx={p.z + 50} cy={-p.x} r="3" fill="#db3040" />}
         </svg>
@@ -475,17 +573,20 @@ function PaneContent({ s }: Props) {
       <>
         <Bar>Active G &amp; M Codes</Bar>
         <div className="modal-codes">
-          {activeCodes(s.modal).map((code) => (
+          {codesOf(s).map((code) => (
             <b key={code}>{code}</b>
           ))}
-          {lathe && <b>{s.modal.css ? 'G96' : 'G97'}</b>}
-          {lathe && <b>{s.modal.feedPerRev ? 'G99' : 'G98'}</b>}
         </div>
         <Data
           rows={
             lathe
               ? [
-                  ['Spindle', s.modal.css ? `G96 ${s.modal.css} m/min (max ${s.modal.maxRpmClamp})` : `${s.modal.rpm} RPM`],
+                  [
+                    'Spindle',
+                    s.modal.css
+                      ? `G96 ${s.modal.css} m/min (max ${s.modal.maxRpmClamp})`
+                      : `${s.modal.rpm} RPM`,
+                  ],
                   ['Feed cmd', s.modal.feed + (s.modal.feedPerRev ? ' mm/rev' : ' mm/min')],
                   ['Turret', `T${pad(s.modal.tool)}${pad(s.modal.h)} / 12`],
                   ['Removed', fmt(s.stock.removed / 1000, 2) + ' cm³'],
@@ -510,26 +611,26 @@ function PaneContent({ s }: Props) {
             ? ([
                 ['Chuck', s.viseOpen ? 'UNCLAMPED' : 'CLAMPED'],
                 [
-                  'Tailstock',
-                  s.tailstock > 0.95 ? 'ENGAGED' : s.tailstock > 0.02 ? Math.round(s.tailstock * 100) + '%' : 'RETRACTED',
+                  'Tailstock quill',
+                  s.tailHeld ? 'HOLDING' : s.tail.quill > 0.01 ? fmt(s.tail.quill, 1) + ' mm' : 'RETRACTED',
                 ],
               ] as [string, ReactNode][])
             : []),
           ['Servo', s.ok ? 'ENABLED' : 'OFF'],
-          ['Spindle', s.rpm + ' RPM'],
+          ...(lathe ? [] : ([['Spindle', s.rpm + ' RPM']] as [string, ReactNode][])),
           [lathe ? 'Turret' : 'ATC', s.toolChange ? 'INDEXING' : 'LOCKED'],
           ['Station', 'T' + pad(s.modal.tool) + ' / ' + s.spec.pockets],
-          ['Chip auger', s.auger === 1 ? 'FWD' : s.auger === -1 ? 'REV' : 'OFF'],
+          [lathe ? 'Chip conveyor' : 'Chip auger', s.auger === 1 ? 'FWD' : s.auger === -1 ? 'REV' : 'OFF'],
           ['Coolant', s.modal.coolant ? 'ON' : 'OFF'],
         ]}
       />
     )
   if (s.display === 'list') {
-    const start = Math.max(0, s.listIndex - 6)
+    const start = Math.max(0, s.listIndex - 5)
     return (
       <>
         <Bar>Memory</Bar>
-        {s.library.slice(start, start + 8).map((file, i) => (
+        {s.library.slice(start, start + 6).map((file, i) => (
           <button
             key={i}
             className={'list-line' + (i + start === s.listIndex ? ' here' : '')}

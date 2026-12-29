@@ -1,9 +1,19 @@
 import { useState } from 'react'
 import { Check, CircleAlert, Crosshair, LockKeyhole, LockKeyholeOpen, RotateCcw } from 'lucide-react'
-import { defaultBlank, isLathe, MATERIALS, fmt, stockOrigin, subtract, type Blank } from '../cnc/machine'
+import {
+  defaultBlank,
+  isLathe,
+  LATHE,
+  MATERIALS,
+  fmt,
+  stockOrigin,
+  subtract,
+  type Blank,
+} from '../cnc/machine'
 import { DIMENSIONS, blankError } from '../cnc/stock'
 import { LATHE_DIMENSIONS, latheBlankError } from '../cnc/latheStock'
 import type { Operator } from '../panel/operator'
+import { LathePendant } from '../panel/lathePendant'
 import { finishes } from '../scene/materials'
 import './setup.css'
 
@@ -22,7 +32,12 @@ function BarDrawing({ blank }: { blank: Blank }) {
     y0 = (206 - h) / 2
   const rx = Math.max(8, h * 0.16)
   return (
-    <svg className="blank-drawing" viewBox="0 0 302 206" role="img" aria-label={'Bar stock ' + dimensions(blank, true)}>
+    <svg
+      className="blank-drawing"
+      viewBox="0 0 302 206"
+      role="img"
+      aria-label={'Bar stock ' + dimensions(blank, true)}
+    >
       <rect x={x0 - 34} y={y0 - 16} width="34" height={h + 32} rx="4" fill="#3a4552" stroke="#1f2933" />
       <rect x={x0 - 12} y={y0 - 6} width="12" height="10" fill="#1f2933" />
       <rect x={x0 - 12} y={y0 + h - 4} width="12" height="10" fill="#1f2933" />
@@ -41,11 +56,26 @@ function BarDrawing({ blank }: { blank: Blank }) {
         stroke="#24364c"
         strokeOpacity=".55"
       />
-      <line x1={x0 - 20} y1={y0 + h / 2} x2={x0 + w + rx + 14} y2={y0 + h / 2} stroke="#ac2033" strokeDasharray="5 3" strokeWidth="1" />
+      <line
+        x1={x0 - 20}
+        y1={y0 + h / 2}
+        x2={x0 + w + rx + 14}
+        y2={y0 + h / 2}
+        stroke="#ac2033"
+        strokeDasharray="5 3"
+        strokeWidth="1"
+      />
       <text x={x0 + w / 2} y={y0 + h + 22} textAnchor="middle" fontSize="12" fontWeight="650" fill="#33445a">
         L {l} mm
       </text>
-      <text x={x0 + w + rx + 14} y={y0 + h / 2 - 8} textAnchor="start" fontSize="12" fontWeight="650" fill="#33445a">
+      <text
+        x={x0 + w + rx + 14}
+        y={y0 + h / 2 - 8}
+        textAnchor="start"
+        fontSize="12"
+        fontWeight="650"
+        fill="#33445a"
+      >
         Ø{d}
       </text>
     </svg>
@@ -130,6 +160,47 @@ function Drawing({ blank }: { blank: Blank }) {
   )
 }
 
+// The body is pushed along the bed and clamped by hand. The quill has keys and
+// a foot pedal.
+function TailstockBody({ s }: { s: LathePendant }) {
+  const { near, far } = LATHE.tailstock
+  const [text, setText] = useState(() => String(s.tail.body))
+  const body = Number(text)
+  const reason = text.trim() ? s.tailstockBlock(body) : 'Enter a distance.'
+  return (
+    <div className="tailstock-body">
+      <div>
+        <b>Tailstock</b>
+        <label>
+          <span>Live center to jaw face</span>
+          <input
+            aria-label="Tailstock position"
+            type="number"
+            min={near}
+            max={far}
+            step="1"
+            inputMode="decimal"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <span>mm</span>
+        </label>
+        <button
+          className="secondary"
+          disabled={!!reason || body === s.tail.body}
+          onClick={() => s.moveTailstock(body)}
+        >
+          Move and clamp
+        </button>
+      </div>
+      <p className={reason ? 'setup-reason' : ''}>
+        {reason ||
+          `The quill then moves up to ${LATHE.tailstock.quill} mm towards the chuck with M21, the foot pedal or the TS keys.`}
+      </p>
+    </div>
+  )
+}
+
 export function Setup({ s }: { s: Operator }) {
   const lathe = isLathe(s.spec)
   const mounted = s.stock.blank
@@ -142,6 +213,8 @@ export function Setup({ s }: { s: Operator }) {
   const viseBlock = s.setupBlock()
   const blocked = viseBlock || s.setupBlock(next)
   const center = subtract(stockOrigin(next, s.spec), s.offsets.work[s.modal.wcs - 54])
+  // The tool geometry was measured on the default bar.
+  if (lathe) center.z -= stockOrigin(defaultBlank(s.spec), s.spec).z
   const clampWord = lathe ? 'chuck' : 'vise'
   const exchange = () => {
     if (!s.replaceStock(next)) return
@@ -189,7 +262,7 @@ export function Setup({ s }: { s: Operator }) {
             <RotateCcw size={14} /> Default stock
           </button>
         </div>
-        <div className="blank-options">
+        <div className={'blank-options' + (lathe ? ' bar-options' : '')}>
           {valid ? (
             lathe ? (
               <BarDrawing blank={next} />
@@ -199,7 +272,7 @@ export function Setup({ s }: { s: Operator }) {
           ) : (
             <div className="blank-placeholder">Check the dimensions</div>
           )}
-          <div className="blank-fields">
+          <div className={'blank-fields' + (lathe ? ' bar' : '')}>
             {dimFields.map(({ key, axis, label, min, max }) => (
               <label key={key}>
                 <span>
@@ -257,9 +330,14 @@ export function Setup({ s }: { s: Operator }) {
                 : '—'}
             </code>
           </div>
-          <p>Work zeros and tool offsets are kept. Change them with OFFSET on the panel.</p>
+          <p className={lathe ? 'bar-hint' : undefined}>
+            {lathe
+              ? 'Work zeros and tool offsets are kept. With the preset tool geometry, enter this Z in the work offset to put Z0 on the front face.'
+              : 'Work zeros and tool offsets are kept. Change them with OFFSET on the panel.'}
+          </p>
         </div>
       </div>
+      {s instanceof LathePendant && <TailstockBody s={s} />}
       <div className="setup-footer">
         <div role="status" className={blocked ? 'setup-reason' : ''}>
           {blocked ? (

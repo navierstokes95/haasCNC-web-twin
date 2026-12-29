@@ -1,6 +1,6 @@
 # VF-2 operator guide and simulation limits
 
-[Back to the README](../README.md) · [日本語の README](../README.ja.md) · [i-CUT 4000 with the FANUC-style control](fanuc-31i.md)
+[Back to the README](../README.md) · [日本語の README](../README.ja.md) · [i-CUT 4000 with the FANUC-style control](fanuc-31i.md) · [ST-10 lathe](haas-st10.md)
 
 This simulator is independently developed, unofficial training software. Haas Automation, Inc. has no affiliation with it and has not endorsed it. The [MIT License](../LICENSE), [trademark notice](../TRADEMARKS.md) and [third-party licenses](../public/third-party.txt) are also under **Guide → Licenses** in the web and single-file versions.
 
@@ -142,4 +142,4 @@ Cutter compensation trims inside corners at the intersection and joins outside c
 - The enclosure, vise and tool changer approximate published information. Clearances between parts and the exact shape at the end of travel are not guaranteed. Rotary axes, extra coolant and options have no function. **RECOVER** opens the diagnostic display.
 - The part is a height field with a grid of at most 0.25 mm in X and Y, adjusted so that grid points lie on the edges and the center. Flat, drill and ball tips sweep it. Undercuts, deflection, wear, forces, heat and the physics of chips and coolant are not modeled.
 - Travel is checked before the start. While running, the simulator detects entering the material in rapid or with a stopped spindle, and contact with simplified vise and table zones. There is no collision check for the holder or the whole machine, and none in GRAPHICS.
-- On the VF-2, macros, variables, subprograms, tapping, probing, program chaining and the full settings and alarm numbers of a real machine are not supported. Unsupported codes are reported on their line. The [i-CUT 4000](fanuc-31i.md) supports subprograms and rigid tapping.
+- On the VF-2, macros, variables, subprograms, tapping, probing, program chaining and the full settings and alarm numbers of a real machine are not supported. Unsupported codes are reported on their line. The [i-CUT 4000](fanuc-31i.md) supports subprograms and rigid tapping, and the [ST-10](haas-st10.md) subprograms and tapping on the centerline.

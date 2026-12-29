@@ -1,218 +1,297 @@
 import * as T from 'three'
-import { batch, bolt, box, canvasMap, cylinder, decal, group, m, metal } from '../parts'
-import { CHUCK, ST10, type Tool } from '../../cnc/machine'
+import { batch, bolt, box, canvasMap, cylinder, decal, group, m, mesh, metal } from '../parts'
+import { LATHE, ST10, type Tool } from '../../cnc/machine'
+import { isDrill } from '../../cnc/latheStock'
+import { indexSteps } from '../../cnc/latheCollision'
 import type { Controller } from '../../cnc/controller'
-import { CHUCK_FACE_X } from './chuck'
+import { rod } from './chuck'
+import { BULKHEAD_X, JAW_X, TILT } from './layout'
+import { END_X, WAY_Z } from './interior'
 
-const TURRET_RADIUS = 132
-const TOOL_REACH = TURRET_RADIUS + 82
-const STATION_COUNT = 12
-const STATION_STEP = (Math.PI * 2) / STATION_COUNT
+const { turret } = LATHE
+const STEP = (2 * Math.PI) / turret.stations
+const BACK = turret.face + turret.thickness
 
-function turretNumberDial() {
-  return canvasMap(512, 512, (c) => {
-    c.clearRect(0, 0, 512, 512)
-    const cx = 256,
-      cy = 256
-    // Outer machined bevel ring
-    c.strokeStyle = 'rgba(210, 220, 232, 0.35)'
-    c.lineWidth = 4
-    c.beginPath()
-    c.arc(cx, cy, 240, 0, Math.PI * 2)
-    c.stroke()
+const oxide = () => metal(0x20262e, 0.62, 0.38)
+const gold = () => metal(0xd8a624, 0.88, 0.22)
+const plain = () => metal(0xaeb8c2, 0.86, 0.22)
 
-    // 12 crisp stamped station numbers positioned to match each pocket (-idx * 30 deg from -Y bottom!)
+// Flat plate from an outline along the spindle (x) and away from the turret
+// (r). Its rake face lies in the plane of the spindle axis.
+function plate(g: T.Group, material: T.Material, points: [number, number][], depth: number, z = 0) {
+  const shape = new T.Shape(points.map(([x, r]) => new T.Vector2(x, -r)))
+  return mesh(g, material, new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), 0, 0, z)
+}
+// A corner of an insert at the origin of its outline: angle between the edges,
+// edge length, and how far the trailing edge is lifted.
+function insert(corner: number, edge: number, trail: number, x: number, r: number): [number, number][] {
+  const a = trail,
+    b = trail + corner
+  const p = (angle: number, d: number): [number, number] => [x + d * Math.cos(angle), r - d * Math.sin(angle)]
+  const q = p(a, edge)
+  return [[x, r], q, [q[0] + edge * Math.cos(b), q[1] - edge * Math.sin(b)], p(b, edge)]
+}
+
+// Tool and holder of one station. x is 0 at the plane of the turning tools,
+// -y points from the turret center to the spindle. All tools cut with M03, so
+// the rake faces look to -z.
+function station(g: T.Group, tool: Tool) {
+  const steel = oxide(),
+    grip = metal(0x46505b, 0.68, 0.34)
+  const { x: reach, z: stickout } = tool.reach!
+  const tip = turret.center - reach
+  const rad = (deg: number) => (deg * Math.PI) / 180
+  if (!tool.shank) {
+    // Turning tools lie in a slot across the face of the turret and are
+    // clamped by a wedge.
+    const blade = !!tool.width
+    const nose = -stickout
+    box(g, steel, 20, tip - (blade ? 22 : 5) - 95, 20, 10.5, -(tip - (blade ? 22 : 5) + 95) / 2, 10.2, 1)
+    box(g, grip, 24, 58, 18, 14, -136, 31, 2)
+    for (const r of [122, 150]) bolt(g, 14, -r, 40.5, 4.5)
+    if (blade) {
+      const w = tool.width!
+      box(g, plain(), w - 0.4, tool.depth! + 12, 18, w / 2, -(tip - 1 - (tool.depth! + 12) / 2), 9.4)
+      plate(
+        g,
+        gold(),
+        [
+          [0, tip],
+          [w, tip],
+          [w - 0.2, tip - 9],
+          [0.2, tip - 9],
+        ],
+        4,
+      )
+    } else if (tool.kind === 'Thread') {
+      plate(
+        g,
+        gold(),
+        [
+          [nose, tip],
+          [nose + 6, tip - 10.4],
+          [nose - 3, tip - 10.4],
+          [nose - 3, tip - 5.2],
+        ],
+        4,
+      )
+    } else {
+      const corner = tool.kind === 'OD Turn' ? 80 : 35
+      const outline = insert(rad(corner), tool.edge!, rad(tool.trail!), 0, tip)
+      plate(g, gold(), outline, 4.8)
+      box(g, grip, 9, 10, 4, 9, -(tip - 13), -1.5, 1)
+    }
+    return
+  }
+  // Holder block for drills and boring bars, bolted to the flat.
+  const { bore, flat } = turret
+  box(g, steel, 82, 24, 76, 43, -(flat + 11), 0, 2)
+  rod(g, steel, 2, 84, 32, -bore, 0, 32)
+  for (const z of [-29, 29]) for (const x of [20, 66]) cylinder(g, m.satin, 5, 6, x, -(flat + 25), z)
+  rod(g, m.black, 1.4, 2.4, 17, -bore)
+  if (isDrill(tool) || tool.kind === 'Tap') {
+    const r = tool.kind === 'Center Drill' ? 2.5 : tool.diameter / 2
+    const point =
+      tool.kind === 'Center Drill' ? 5.1 : tool.kind === 'Tap' ? 2 * tool.pitch! : r / Math.tan(rad(59))
+    rod(g, m.satin, -12, 8, Math.max(12, r + 5), -bore)
+    rod(
+      g,
+      tool.kind === 'Tap' ? gold() : plain(),
+      -stickout + point,
+      -10,
+      tool.kind === 'Tap' ? tool.shank : r,
+      -bore,
+    )
+    if (tool.kind === 'Tap')
+      // Thread profile of the tap.
+      for (let x = 0; x < 13; x++) {
+        const at = -stickout + point + x * tool.pitch!
+        rod(g, gold(), at, at + 1, tool.shank, -bore, 0, r)
+        rod(g, gold(), at + 1, at + 2, r, -bore, 0, tool.shank)
+      }
+    if (tool.kind === 'Center Drill') {
+      rod(g, plain(), -stickout + 0.6, -stickout + 2.5, 1, -bore)
+      rod(g, plain(), -stickout, -stickout + 0.6, 0.05, -bore, 0, 1)
+      rod(g, plain(), -stickout + 2.5, -stickout + 5.1, 1, -bore, 0, 2.5)
+    } else
+      rod(
+        g,
+        plain(),
+        -stickout,
+        -stickout + point,
+        tool.kind === 'Tap' ? 5 : 0.1,
+        -bore,
+        0,
+        tool.kind === 'Tap' ? tool.shank : r,
+      )
+    return
+  }
+  // Boring bar: the edge points back to the turret, away from the bar axis.
+  rod(g, plain(), -stickout + 1, 6, tool.shank, -bore)
+  const w = tool.width ?? 0
+  const out: [number, number][] = w
+    ? [
+        [0, 0],
+        [w, 0],
+        [w, 9],
+        [0, 9],
+      ]
+    : tool.kind === 'Thread'
+      ? [
+          [0, 0],
+          [4.6, 8],
+          [-1, 8],
+          [-1, 1.7],
+        ]
+      : [
+          [0, 0],
+          [6.4, 0.6],
+          [7.4, 7],
+          [1.1, 6.4],
+        ]
+  plate(
+    g,
+    gold(),
+    out.map(([x, r]): [number, number] => [x - stickout, tip + r]),
+    3.2,
+  )
+}
+
+function numbers() {
+  return canvasMap(1024, 1024, (c) => {
     c.textAlign = 'center'
     c.textBaseline = 'middle'
-    for (let i = 0; i < STATION_COUNT; i++) {
-      // Station 0 (T01) is at the bottom (-Y in Three.js = +Y in 2D canvas -> angle +PI/2)
-      // In Three.js station i has rotation.z = -i * STATION_STEP, moving clockwise on XY plane
-      const a = Math.PI / 2 + i * STATION_STEP
-      const rx = cx + Math.cos(a) * 196
-      const ry = cy + Math.sin(a) * 196
-      c.fillStyle = '#e8edf3'
-      c.beginPath()
-      c.arc(rx, ry, 19, 0, Math.PI * 2)
-      c.fill()
-      c.fillStyle = '#141a22'
-      c.font = '900 22px Arial, sans-serif'
-      c.fillText(String(i + 1), rx, ry + 1)
+    c.font = '900 50px Arial, sans-serif'
+    c.fillStyle = '#eef2f6'
+    for (let i = 0; i < turret.stations; i++) {
+      // Seen from the headstock the numbers run counterclockwise. The digits
+      // stand half a station beside the slot, as on page 4 of the drawing.
+      const a = Math.PI / 2 - (i + 0.33) * STEP
+      c.save()
+      c.translate(512 + 385 * Math.cos(a), 512 + 385 * Math.sin(a))
+      c.rotate(a + Math.PI / 2)
+      c.fillText(String(i + 1), 0, 0)
+      c.restore()
     }
   })
 }
 
-// Build an authentic Haas BOT tool holder + carbide insert whose active cutting edge sits at (0, 0, 0) in `tipFrame`!
-// Remember: in `tipFrame`, the turret perimeter mount face is at y = +82 (above the tip).
-function buildBotToolStation(tipFrame: T.Group, tool: Tool) {
-  const holderOxide = metal(0x1f252d, 0.62, 0.38)
-  const clampSteel = metal(0x363f4a, 0.68, 0.34)
-  const insertTiN = metal(0xd8a624, 0.88, 0.22)
-  const drillHss = metal(0xb5bfc9, 0.86, 0.22)
-  const g = group(tipFrame)
-
-  if (tool.kind === 'Drill' || tool.kind === 'Center Drill') {
-    // Cylindrical BOT boring-bar / drill sleeve block bolted to turret perimeter
-    box(g, holderOxide, 58, 52, 54, 28, 56, 0, 3)
-    box(g, clampSteel, 56, 14, 52, 28, 24, 0, 2)
-    for (const dx of [12, 44]) bolt(g, dx, 48, 28, 3.5)
-    // Collet chuck nose
-    cylinder(g, m.satin, 16, 24, -10, 0, 0).rotation.z = Math.PI / 2
-    // Axial drill body extending from collet to cutting tip at (0, 0, 0) — wait: tip must be at (0,0,0)!
-    // So collet & block sit to the right (+X) of (0,0,0) and drill extends left to tip at x = 0!
-    const r = Math.max(2.6, tool.diameter * 0.5)
-    const len = tool.kind === 'Center Drill' ? 38 : 66
-    const coneH = Math.max(3, r * 0.7)
-    // Shift block right so drill apex lands at exact (0, 0, 0)
-    g.position.x = len + 14 + coneH
-    cylinder(g, drillHss, r, len, -len / 2 - 14, 0, 0).rotation.z = Math.PI / 2
-    const cone = cylinder(g, insertTiN, 0.4, coneH, -len - 14 - coneH / 2, 0, 0, r, 24)
-    cone.rotation.z = Math.PI / 2
-  } else if (tool.kind === 'Bore' || (tool.tipDir === 2 && (tool.kind === 'Groove' || tool.kind === 'Thread'))) {
-    // Internal cylindrical boring bar in split-clamp BOT block, bar pointing left (-X) with insert tip at (0, 0, 0)
-    const barLen = 68
-    g.position.x = barLen + 20
-    box(g, holderOxide, 58, 56, 54, 18, 54, 0, 3)
-    for (const dx of [4, 32]) bolt(g, dx, 44, 28, 3.5)
-    cylinder(g, m.gunmetal, 14, 22, -16, 0, 0).rotation.z = Math.PI / 2
-    // Carbide boring bar shank
-    cylinder(g, clampSteel, 6.5, barLen, -barLen / 2 - 18, -4, 0).rotation.z = Math.PI / 2
-    // CCMT / ID insert pointing UP (+Y) at the bar end so top cutting corner sits at (0, 0, 0)
-    const ins = box(g, insertTiN, 8, 8, 3.5, -barLen - 17, -2.5, 0)
-    ins.rotation.z = Math.PI / 4
-  } else if (tool.kind === 'Groove' || tool.kind === 'Part') {
-    // BOT parting / grooving blade clamp block + deep steel blade + gold TiN insert at (0, 0, 0)
-    const w = tool.width ?? 3
-    box(g, holderOxide, 44, 38, 46, 10, 64, -4, 3)
-    for (const dx of [-2, 22]) bolt(g, dx, 66, 20, 3.5)
-    // Deep tool-steel blade extending down to y = +3
-    box(g, m.steel, w, 54, 26, 0, 31, 0)
-    // Gold TiN grooving insert at bottom cutting edge (0, 0, 0)
-    box(g, insertTiN, w + 0.5, 7, 9, 0, 3.2, 1)
-  } else if (tool.kind === 'Thread') {
-    // OD Laydown Threading BOT holder + 60-deg gold TiN triangular insert with apex at (0, 0, 0)
-    box(g, holderOxide, 48, 38, 46, 8, 64, -4, 3)
-    for (const dx of [-4, 20]) bolt(g, dx, 66, 20, 3.5)
-    box(g, clampSteel, 20, 48, 20, 4, 28, 0, 1.5)
-    // 60-degree V-insert pointing down (-Y) to (0, 0, 0)
-    const tri = cylinder(g, insertTiN, 0.5, 9, 0, 4.5, 2, 5.5, 3)
-    tri.rotation.z = Math.PI
-  } else {
-    // OD Turning / Finishing BOT wedge block + 20x20 mm shank + diamond CNMG/VNMG TiN insert at (0, 0, 0)
-    box(g, holderOxide, 52, 40, 48, 10, 63, -4, 3)
-    box(g, clampSteel, 48, 12, 10, 10, 56, 22, 2)
-    for (const dx of [-4, 24]) bolt(g, dx, 56, 28, 3.5)
-    // 20x20 turning toolholder shank
-    box(g, holderOxide, 20, 48, 20, 5, 27, 0, 1.5)
-    // Diamond carbide insert + top clamp right at lower-left cutting corner (0, 0, 0)
-    const diamond = box(g, insertTiN, 10.5, 10.5, 4.2, 3.5, 5.5, 1.5)
-    diamond.rotation.z = tool.kind === 'OD Finish' ? Math.PI / 5 : Math.PI / 4
-    box(g, m.gunmetal, 8, 5, 7, 6, 10, 2)
-  }
-
-  batch(g)
-}
-
 export function st10Turret(overhead: T.Group) {
-  const root = group(overhead)
-
-  // Telescoping stainless Z-axis way cover panels along the 45-degree slant bed
-  const wayCoverMat = metal(0xc2cad3, 0.74, 0.28)
-  const wayPanels: T.Mesh[] = []
-  const slantCoverGroup = group(root, 0, CHUCK.spindleHeight + 55, -245)
-  slantCoverGroup.rotation.x = Math.PI / 4
-  for (let i = 0; i < 4; i++) {
-    const panel = box(slantCoverGroup, wayCoverMat, 260, 10, 340 - i * 6, 0, 24 + i * 3.5, -10, 2)
-    wayPanels.push(panel)
+  const cast = metal(0x39414a, 0.48, 0.52),
+    cover = metal(0xb9c1ca, 0.72, 0.32)
+  // Everything on the bed lives in the tilted frame of the X axis.
+  const bed = group(overhead, 0, LATHE.spindleHeight, 0)
+  bed.rotation.x = TILT
+  const covers = [-1, 1].map((side) =>
+    [0, 1, 2].map((i) => ({ side, i, mesh: box(bed, cover, 1, 6, 1, 0, 0, 0) })),
+  )
+  for (const { mesh: panel } of covers.flat()) {
+    panel.geometry.dispose()
+    panel.geometry = new T.BoxGeometry(1, 500, 6)
   }
 
-  // Z-axis carriage & X-axis cross-slide assembly
-  const carriage = group(root)
-  const saddleMesh = group(carriage)
-  const cast = metal(0x2b323c, 0.48, 0.52)
-  const turretOxide = metal(0x242a33, 0.58, 0.42)
+  const carriage = group(bed)
+  carriage.name = 'carriage'
+  const saddle = group(carriage)
+  box(saddle, cast, 250, 500, 52, 215, 290, WAY_Z + 30, 6)
+  for (const x of [115, 315]) box(saddle, m.chrome, 22, 480, 22, x, 290, WAY_Z + 66)
+  batch(saddle)
 
-  // Angled cross-slide & servo turret housing behind the BOT disk
-  const slideBody = group(saddleMesh, 32, TOOL_REACH + 20, -145)
-  slideBody.rotation.x = 0.48
-  box(slideBody, cast, 220, 210, 185, 0, 20, -25, 8)
-  box(slideBody, m.dark, 184, 48, 210, 0, 130, -30, 5)
-  // Stainless X-axis way wiper shield
-  box(slideBody, wayCoverMat, 196, 150, 10, 0, -25, 70, 2)
-  batch(saddleMesh)
+  // The X slide carries the turret housing and the disc.
+  const cross = group(carriage)
+  cross.name = 'cross'
+  const slide = group(cross)
+  box(slide, cast, 230, 250, 130, 212, 30, WAY_Z + 142, 8)
+  box(slide, cast, 190, 190, 150, 200, 0, -100, 8)
+  rod(slide, cast, BACK + 18, 290, 85)
+  rod(slide, m.gunmetal, BACK, BACK + 18, 105)
+  for (const y of [-60, 120]) for (const x of [110, 300]) bolt(slide, x, y, WAY_Z + 207, 7)
+  batch(slide)
 
-  // Turret spindle housing centered at (0, TOOL_REACH, 0) so active bottom station tip lands at (0, 0, 0)!
-  const housing = group(carriage, 0, TOOL_REACH, 0)
-  cylinder(housing, cast, TURRET_RADIUS - 10, 74, 0, 0, -96).rotation.x = Math.PI / 2
-  batch(housing)
-
-  // Indexing 12-station BOT Turret Disk (rotates around Z and pops out +7 mm along +Z during unclamp/index)
-  const discPivot = group(carriage, 0, TOOL_REACH, 0)
-  const discStatic = group(discPivot)
-
-  // 12-sided blackened steel BOT turret plate (cylinder signature: r, h, x, y, z, bottom, n)
-  const mainDisc = cylinder(discStatic, turretOxide, TURRET_RADIUS, 78, 0, 0, -18, TURRET_RADIUS, 12)
-  mainDisc.rotation.x = Math.PI / 2
-  // Front machined chamfer bevel
-  cylinder(discStatic, m.gunmetal, TURRET_RADIUS - 12, 8, 0, 0, 24, TURRET_RADIUS - 4, 12).rotation.x =
-    Math.PI / 2
-  // Center Haas turret clamping cap + red trim ring + 6 socket cap bolts
-  cylinder(discStatic, m.red, 58, 6, 0, 0, 28).rotation.x = Math.PI / 2
-  cylinder(discStatic, m.satin, 54, 18, 0, 0, 36).rotation.x = Math.PI / 2
-  for (let b = 0; b < 6; b++) {
-    const ba = (b * Math.PI) / 3
-    bolt(discStatic, Math.cos(ba) * 36, Math.sin(ba) * 36, 46, 4)
+  const disc = group(cross)
+  disc.name = 'disc'
+  const metalwork = group(disc)
+  const body = metal(0x838d98, 0.62, 0.4)
+  // Twelve flats; a flat, not a corner, points to the spindle.
+  const drum = rod(metalwork, body, turret.face, BACK, turret.corner, 0, 0, turret.corner, 12)
+  // Turning the cylinder about its own axis moves a flat to the spindle.
+  drum.geometry.rotateY(Math.PI / 12)
+  const slot = metal(0x1b2026, 0.5, 0.5)
+  rod(metalwork, m.satin, turret.face - 4, turret.face, 97, 0, 0, 97, 64)
+  rod(metalwork, body, turret.face - 7, turret.face - 4, 57, 0, 0, 60, 48)
+  for (let i = 0; i < 6; i++)
+    bolt(
+      metalwork,
+      turret.face - 4,
+      80 * Math.cos((i * Math.PI) / 3),
+      80 * Math.sin((i * Math.PI) / 3),
+      5,
+      'right',
+    )
+  for (let i = 0; i < turret.stations; i++) {
+    const at = group(metalwork)
+    at.rotation.x = -i * STEP
+    box(at, slot, 1, 68, 27, turret.face + 0.2, -132, 13)
   }
-  batch(discStatic)
-
-  // Numbered 1..12 turret station dial decal on front face
-  decal(discPivot, turretNumberDial(), TURRET_RADIUS * 1.92, TURRET_RADIUS * 1.92, 0, 0, 28.6)
-
-  // Populate all 12 tool stations around the BOT disk
-  ST10.tools.forEach((tool, idx) => {
-    const station = group(discPivot)
-    station.rotation.z = -idx * STATION_STEP
-    const tipFrame = group(station, 0, -TOOL_REACH, 0)
-    buildBotToolStation(tipFrame, tool)
+  batch(metalwork)
+  const dial = decal(disc, numbers(), 2 * turret.flat, 2 * turret.flat, turret.face - 0.6, 0, 0)
+  // The plane faces the headstock with its picture upright along local Y.
+  dial.rotation.y = -Math.PI / 2
+  ST10.tools.forEach((tool, i) => {
+    const g = group(disc)
+    g.name = 'tool-' + (i + 1)
+    g.rotation.x = -i * STEP
+    station(g, tool)
+    batch(g)
   })
 
-  // Brass Haas P-Coolant programmable nozzle & high-pressure coolant stream aimed at (0, 0, 0)
-  const nozzle = group(carriage, -16, 68, 42)
-  cylinder(nozzle, m.brass, 9, 18, 0, 0, 0).rotation.x = Math.PI / 2
-  cylinder(nozzle, m.chrome, 4, 24, 6, -12, -8).rotation.z = 0.45
-  const jetMat = new T.MeshBasicMaterial({ color: 0xd4eeff, transparent: true, opacity: 0.48 })
-  // Stream from nozzle (-10, 56, 34) down to active insert tip (0, 0, 0)
-  const jet = cylinder(carriage, jetMat, 1.8, 68, -5, 28, 17, 3.6, 12)
-  jet.rotation.z = 0.16
-  jet.rotation.x = -0.52
-  jet.visible = false
-
-  let displayedAngle = 0
+  const jet = cylinder(
+    cross,
+    new T.MeshBasicMaterial({ color: 0xd4eeff, transparent: true, opacity: 0.46, depthWrite: false }),
+    1.1,
+    1,
+    0,
+    0,
+    0,
+    2.4,
+    12,
+  )
+  const start = new T.Vector3(),
+    end = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0)
 
   return {
-    update(s: Controller, dt: number) {
-      const p = s.physical
-      const worldX = CHUCK_FACE_X + s.stock.blank.depth + p.z
-      const worldY = CHUCK.spindleHeight + p.x
-      carriage.position.set(worldX, worldY, 0)
-
-      // Telescope Z-axis stainless way covers smoothly between headstock (-360) and carriage
-      for (let i = 0; i < wayPanels.length; i++) {
-        const f = (i + 0.5) / wayPanels.length
-        wayPanels[i].position.x = -340 + (worldX + 420) * f
+    update(s: Controller, _dt: number) {
+      const { machine } = s
+      carriage.position.x = JAW_X + machine.z - LATHE.jawZ
+      cross.position.y = turret.center + machine.x
+      const x = carriage.position.x
+      for (const { side, i, mesh: panel } of covers.flat()) {
+        // Telescopic covers on both sides of the saddle.
+        const near = x + (side < 0 ? 90 : 340),
+          far = side < 0 ? BULKHEAD_X + 4 : END_X
+        const part = (far - near) / 3
+        panel.visible = Math.abs(part) > 1
+        panel.scale.x = Math.abs(part) + 14
+        panel.position.set(near + part * (i + 0.5), 290, WAY_Z + 42 - i * 7)
       }
+      // The disc moves out of its coupling, turns the short way and closes.
+      const target = s.toolChange ? s.segment!.tool : s.modal.tool
+      const steps = indexSteps(s.modal.tool, target, turret.stations)
+      const t = s.toolChange
+      const turn = T.MathUtils.smoothstep(t, 0.15, 0.85)
+      disc.rotation.x = (s.modal.tool - 1 + steps * turn) * STEP
+      disc.position.x = t ? -3 * Math.min(1, 7 * t, 7 * (1 - t)) : 0
 
-      // Hirth coupling pop-out + bidirectional shortest-path turret rotation
-      const targetIdx = (s.toolChange > 0 && s.segment?.tool ? s.segment.tool : s.modal.tool) - 1
-      const targetAngle = targetIdx * STATION_STEP
-      const delta = ((targetAngle - displayedAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI
-      const step = Math.min(Math.abs(delta), Math.max(0.06, dt * 7.2))
-      displayedAngle += Math.sign(delta) * step
-      discPivot.rotation.z = displayedAngle
-      // Pop out +7 mm along +Z while indexing, pull back to 0 when clamped on Hirth teeth
-      const pop = s.toolChange > 0 ? Math.sin(Math.min(1, s.toolChange) * Math.PI) * 7 : Math.abs(delta) > 0.02 ? 5 : 0
-      discPivot.position.z = pop
-
-      jet.visible = s.modal.coolant && !s.toolChange
+      jet.visible = s.modal.coolant && !t
+      const tool = s.spec.tools[s.modal.tool - 1]
+      if (jet.visible && tool?.reach) {
+        end.set(-tool.reach.z, tool.reach.x - turret.center, 0)
+        start.set(tool.shank ? 2 : turret.face, tool.shank ? -turret.flat - 4 : -turret.flat + 8, -22)
+        jet.position.addVectors(start, end).multiplyScalar(0.5)
+        jet.scale.y = start.distanceTo(end)
+        jet.quaternion.setFromUnitVectors(up, end.sub(start).normalize())
+      }
     },
   }
 }

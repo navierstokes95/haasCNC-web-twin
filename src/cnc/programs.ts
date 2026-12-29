@@ -13,3 +13,6 @@ export const samples = load(
 export const icutSamples = load(
   import.meta.glob<string>('../../examples/icut4000/*.nc', { query: '?raw', import: 'default', eager: true }),
 )
+export const st10Samples = load(
+  import.meta.glob<string>('../../examples/st10/*.nc', { query: '?raw', import: 'default', eager: true }),
+)

@@ -28,7 +28,7 @@ interface Model {
   table: (
     inside: Group,
     stock: Stock | LatheStock,
-  ) => { slide: Group; readonly surface: Mesh; update: (s: Controller) => void }
+  ) => { slide: Group; readonly surface: Mesh; update: (s: Controller, dt: number) => void }
   head: (overhead: Group) => { update: (s: Controller, dt: number) => void }
   machine: Framing
   inside: Framing
@@ -55,7 +55,7 @@ export const models: Record<MachineSpec['id'], Model> = {
     interior: st10Interior,
     table: st10Chuck,
     head: st10Turret,
-    machine: { offset: [0.38, 0.22, 1], target: [20, 1140, 0], height: 2520, width: 2900 },
-    inside: { offset: [0.22, 0.24, 1], target: [-60, 1080, 0], height: 640, width: 920 },
+    machine: { offset: [0.34, 0.24, 1], target: [380, 930, -100], height: 2150, width: 3900 },
+    inside: { offset: [0.12, 0.3, 1], target: [30, 1080, -60], height: 700, width: 960 },
   },
 }

@@ -110,13 +110,17 @@ export abstract class Operator extends Controller {
     super.tick(dt)
     if (!this.active) this.follow = false
     if (this.follow && this.autoCamera && this.running && this.speed <= 10) {
-      const next = this.physical.z > 137 || this.segment?.kind === 'atc' ? 'inside' : 'tool'
+      const next = this.toolAway || this.segment?.kind === 'atc' ? 'inside' : 'tool'
       if (next !== this.view) {
         this.view = next
         this.viewId++
         this.changed()
       }
     }
+  }
+  // The tool is too far from the part to follow it closely.
+  protected get toolAway() {
+    return this.physical.z > 137
   }
   open(dialog: Dialog) {
     this.cancelJog()

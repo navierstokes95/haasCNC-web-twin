@@ -18,7 +18,7 @@ import {
 import type { Operator } from './operator'
 import { type Pendant } from './pendant'
 import { LathePendant } from './lathePendant'
-import { type Axis, pad } from '../cnc/machine'
+import { type Axis, isLathe, pad } from '../cnc/machine'
 import { Screen } from './Screen'
 import './controls.css'
 
@@ -199,7 +199,7 @@ const Key = memo(function Key({
   const axis = /^[+-][XYZ]$/.test(name)
   const tsJog = name === 'TS LEFT' || name === 'TS RIGHT'
   const legend = legends[name]
-  const title = explanation(name)
+  const title = explanation(name, isLathe(s.spec))
   return (
     <button
       style={place}

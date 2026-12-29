@@ -12,7 +12,6 @@ import {
   type Modal,
   type Offsets,
   type Point,
-  type ToolOffset,
 } from '../cnc/machine'
 import {
   arc,
@@ -498,7 +497,7 @@ export function planFanuc(
       writes.push({ table: 'work', index, value })
       return
     }
-    const fields: Record<number, keyof ToolOffset> = {
+    const fields: Record<number, 'length' | 'wear' | 'diameter' | 'diaWear'> = {
       10: 'length',
       11: 'wear',
       12: 'diameter',

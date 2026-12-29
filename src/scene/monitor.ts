@@ -1,5 +1,6 @@
 import type { Controller } from '../cnc/controller'
 import { activeCodes } from '../cnc/planner'
+import { latheCodes } from '../cnc/lathePlanner'
 import { AXES, clock, fmt, isLathe, pad } from '../cnc/machine'
 import {
   cursorKeys,
@@ -69,7 +70,7 @@ export function cabinetMonitor() {
       p.z,
       s.doorOpen,
       s.viseOpen,
-      s.tailstock,
+      s.tail.quill,
       s.parts,
       s.message,
       Math.floor(s.elapsed),
@@ -98,7 +99,7 @@ export function cabinetMonitor() {
     bar('Tool', 440, 33, 111)
     bar('Coolant', 555, 33, 81)
     const lathe = isLathe(s.spec)
-    activeCodes(s.modal)
+    ;(lathe ? latheCodes(s.modal) : activeCodes(s.modal))
       .slice(0, 10)
       .forEach((code, i) => text(code, 274, 80 + 20 * i, 17))
     text(lathe ? 'T' + pad(s.modal.tool) + pad(s.modal.h) : 'T' + pad(s.modal.tool), 446, 82, lathe ? 20 : 22)

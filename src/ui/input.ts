@@ -1,6 +1,6 @@
 import { importFile } from './Dialogs'
 import type { Operator } from '../panel/operator'
-import type { Axis } from '../cnc/machine'
+import { isLathe, type Axis } from '../cnc/machine'
 
 const normal: Record<string, string> = {
   ArrowUp: 'UP',
@@ -29,7 +29,15 @@ const jogKeys: Record<string, [Axis, number]> = {
   PageUp: ['z', 1],
   PageDown: ['z', -1],
 }
+const latheJogKeys: typeof jogKeys = {
+  ...jogKeys,
+  ArrowLeft: ['z', -1],
+  ArrowRight: ['z', 1],
+  ArrowUp: ['x', 1],
+  ArrowDown: ['x', -1],
+}
 export function setupInput(s: Operator) {
+  const jog = isLathe(s.spec) ? latheJogKeys : jogKeys
   let axisKey = ''
   function down(e: KeyboardEvent) {
     if (e.isComposing || e.defaultPrevented) return
@@ -70,11 +78,11 @@ export function setupInput(s: Operator) {
       if (e.key === ' ') {
         e.preventDefault()
         if (s.mode === 'EDIT' || s.mode === 'MDI') s.press('SPACE')
-      } else if (s.arrowJog && jogKeys[e.key]) {
+      } else if (s.arrowJog && jog[e.key]) {
         e.preventDefault()
         if (!e.repeat && !axisKey) {
           axisKey = e.key
-          s.selectAxis(...jogKeys[e.key])
+          s.selectAxis(...jog[e.key])
         }
       } else if (normal[e.key]) {
         e.preventDefault()

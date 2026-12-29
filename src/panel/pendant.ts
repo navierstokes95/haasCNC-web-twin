@@ -1,4 +1,4 @@
-import { AXES, VF2, clamp, isLathe, toolLength, type Axis, type MachineSpec, type ToolOffset } from '../cnc/machine'
+import { AXES, VF2, clamp, toolLength, type Axis, type MachineSpec } from '../cnc/machine'
 import type { NCProgram } from '../cnc/programs'
 import type { Display, Mode } from '../cnc/types'
 import { Operator } from './operator'
@@ -17,7 +17,8 @@ const displayMap: Record<string, Display> = {
 }
 export class Pendant extends Operator {
   shift = false
-  offsetTab: 'tool' | 'work' = 'tool'
+  // The wear page belongs to the lathe.
+  offsetTab: 'tool' | 'wear' | 'work' = 'tool'
   row = 0
   column = 0
   posTab = 0
@@ -57,7 +58,7 @@ export class Pendant extends Operator {
     if (display === 'graphics' && this.active && !this.isGraphics)
       return this.inform('Graphics mode is not available while running')
     if (this.display === display) {
-      if (display === 'offset') this.switchOffset(this.offsetTab === 'work' ? 'tool' : 'work')
+      if (display === 'offset') this.switchOffset(this.nextOffsetTab())
       if (display === 'position') this.posTab = (this.posTab + 1) % 4
     } else {
       this.back = this.display
@@ -66,7 +67,15 @@ export class Pendant extends Operator {
     }
     this.changed()
   }
-  switchOffset(tab: 'work' | 'tool') {
+  protected nextOffsetTab(): 'tool' | 'wear' | 'work' {
+    return this.offsetTab === 'work' ? 'tool' : 'work'
+  }
+  protected offsetSize() {
+    return this.offsetTab === 'work'
+      ? { rows: 6, columns: this.offsetAxes().length }
+      : { rows: this.spec.pockets, columns: 4 }
+  }
+  switchOffset(tab: 'work' | 'wear' | 'tool') {
     this.offsetTab = tab
     this.row = tab === 'work' ? this.modal.wcs - 54 : Math.max(0, this.modal.tool - 1)
     this.column = 0
@@ -74,28 +83,22 @@ export class Pendant extends Operator {
     this.changed()
   }
   offsetAxes(): readonly Axis[] {
-    return isLathe(this.spec) ? (['x', 'z'] as const) : AXES
+    return AXES
   }
   offsetValue() {
-    const axes = this.offsetAxes()
     return this.offsetTab === 'work'
-      ? this.offsets.work[this.row][axes[this.column] ?? 'x']
+      ? this.offsets.work[this.row][AXES[this.column]]
       : this.offsets.tools[this.row][offsetFields[this.column]]
   }
   putOffset(value: number) {
     if (this.locked) return
     if (!Number.isFinite(value) || Math.abs(value) > 9999) return this.inform('Enter a valid offset value')
     if (this.status === 'complete') this.reset()
-    const axes = this.offsetAxes()
-    if (this.offsetTab === 'work') {
-      const a = axes[this.column] ?? 'x'
-      this.offsets.work[this.row][a] = isLathe(this.spec) && a === 'x' ? value * 0.5 : value
-    } else {
-      const field: keyof ToolOffset = offsetFields[this.column]
-      if (!isLathe(this.spec) && (field === 'length' || field === 'diameter') && value < 0)
+    if (this.offsetTab === 'work') this.offsets.work[this.row][AXES[this.column]] = value
+    else {
+      const field = offsetFields[this.column]
+      if ((field === 'length' || field === 'diameter') && value < 0)
         return this.inform('Length and diameter must be 0 or more')
-      if (isLathe(this.spec) && field === 'diameter' && value < 0)
-        return this.inform('Nose radius must be 0 or more')
       this.offsets.tools[this.row][field] = value
     }
     this.input = ''
@@ -126,9 +129,9 @@ export class Pendant extends Operator {
     const axes = this.offsetAxes()
     if (this.display === 'list') this.listIndex = next(this.listIndex, this.library.length - 1)
     else if (this.display === 'offset') {
-      const work = this.offsetTab === 'work'
-      if (horizontal) this.column = next(this.column, work ? axes.length - 1 : 3)
-      else this.row = next(this.row, work ? 5 : this.spec.pockets - 1)
+      const { rows, columns } = this.offsetSize()
+      if (horizontal) this.column = next(this.column, columns - 1)
+      else this.row = next(this.row, rows - 1)
     } else if (this.display === 'setting') this.settingIndex = next(this.settingIndex, 3)
     else if (this.display === 'position') {
       if (horizontal) this.posTab = next(this.posTab, 3)
@@ -320,7 +323,7 @@ export class Pendant extends Operator {
       else if (key.includes('SPINDLE'))
         this.spindleOverride = pct === 100 ? 100 : clamp(this.spindleOverride + pct, 1, 150)
       else this.feedOverride = pct === 100 ? 100 : clamp(this.feedOverride + pct, 1, 200)
-    } else return this.inform('Not fitted on this 3-axis model')
+    } else return this.inform('Not fitted on this machine')
     this.changed()
   }
   keyActive(key: string) {

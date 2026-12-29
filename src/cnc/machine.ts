@@ -32,10 +32,18 @@ export type Tool = {
   diameter: number
   flutes: number
   pitch?: number
-  // Lathe insert geometry (mm)
+  // Lathe tools. The reach is where the turret holds the cutting point at machine
+  // zero: x above the spindle centerline and z ahead of the turning tools.
+  reach?: { x: number; z: number }
   noseRadius?: number
-  width?: number
   tipDir?: number
+  // Blade width, greatest groove depth, trailing edge angle and edge length.
+  width?: number
+  depth?: number
+  trail?: number
+  edge?: number
+  // Boring bar or drill shank radius behind the cutting point.
+  shank?: number
 }
 export interface MachineSpec {
   readonly id: 'vf2' | 'icut4000' | 'st10'
@@ -55,6 +63,8 @@ export interface MachineSpec {
   // Handle increments per division and the matching held-key feeds.
   readonly steps: readonly number[]
   readonly jogFeeds: readonly number[]
+  // Spindle rating for the load meter.
+  readonly power?: { kw: number; torque: number }
 }
 const VF2_POCKETS = 20
 export const TOOLS: Tool[] = Array.from({ length: VF2_POCKETS }, (_, i) => {
@@ -141,17 +151,39 @@ export const ICUT4000: MachineSpec = {
   jogFeeds: [2000, 2000, 2000],
 }
 
-// Haas ST-10 2-axis slant-bed CNC turning center (6.5" hydraulic chuck, 12-station BOT turret).
-// Machine X0 is at top of cross-slide travel; spindle centerline is at X = -170 mm.
-// Machine Z0 is at rightmost end near tailstock; chuck jaw face is at Z = -310 mm.
-export const CHUCK = {
-  centerX: -170,
-  faceZ: -310,
-  outerRadius: 84,
-  jawRadius: 92,
-  jawDepth: 48,
-  spindleHeight: 1060,
-}
+// Haas ST-10 with the 12-station bolt-on (BOT) turret and the optional tailstock.
+// Distances are in mm. Those along the spindle start at the headstock bulkhead.
+// "Drawing" is the Haas ST-10/15 layout drawing of 12/20/2024. Its own stated
+// tolerance is 13 mm. docs/haas-st10.md lists every source and assumption.
+const BULKHEAD_TO_TIP = 477 // drawing p. 4: turret face 483, tool tip 6 ahead of it
+export const LATHE = {
+  spindleHeight: 991, // drawing p. 3
+  spindleFace: 46, // drawing p. 4
+  chuckFace: 137, // spindle face + average chuck width of 91
+  jawFace: 169, // chuck face + average jaw height of 32
+  chuckRadius: 82.5, // 6.5 in chuck
+  barBore: 22, // 44 mm bar capacity
+  // Machine Z of a turning tool that touches the jaw face.
+  jawZ: 169 - BULKHEAD_TO_TIP,
+  tipPlane: BULKHEAD_TO_TIP,
+  slant: Math.PI / 4, // X slide angle, drawing p. 7
+  turret: {
+    stations: 12,
+    flat: 166, // half the width across flats, measured on drawing p. 4
+    corner: 166 / Math.cos(Math.PI / 12),
+    thickness: 84,
+    face: 6, // tip plane to turret face
+    bore: 191.4, // turret center to the bore of an ID holder: 166 + 25.4
+    // Turret center above the spindle centerline at X home: 185 + 191.4.
+    center: 376.4,
+  },
+  // Distances from the jaw face to the retracted live center.
+  tailstock: { far: 653, near: 145, quill: 95, housing: 38 },
+  maxCut: 152.5, // radius, 305 mm turning diameter over the BOT turret
+} as const
+const od = { x: 152, z: 0 }
+// ID holders sit 185 mm above the centerline and hold the tool "stickout" further out.
+const id = (stickout: number, offset = 0) => ({ x: 185 + offset, z: stickout })
 
 export const ST10: MachineSpec = {
   id: 'st10',
@@ -159,26 +191,150 @@ export const ST10: MachineSpec = {
   name: 'ST-10',
   travel: point(200, 0, 406),
   table: { width: 165, depth: 406, slots: 3, pitch: 120, slot: 14 },
-  maxNose: 310,
+  maxNose: -LATHE.jawZ,
   maxRpm: 6000,
-  rapid: 24000,
+  rapid: 30500,
   maxFeed: 15000,
-  pockets: 12,
-  tableHeight: CHUCK.spindleHeight,
-  atcSeconds: 1.0,
+  pockets: LATHE.turret.stations,
+  tableHeight: LATHE.spindleHeight,
+  atcSeconds: 0.5,
+  power: { kw: 11.2, torque: 102 },
+  // The tools loaded in the turret are an assumption.
   tools: [
-    { kind: 'OD Turn', diameter: 12, length: 0, flutes: 1, noseRadius: 0.8, tipDir: 3 },
-    { kind: 'OD Finish', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 3 },
-    { kind: 'Groove', diameter: 3, length: 0, flutes: 1, noseRadius: 0.2, width: 3.0, tipDir: 3 },
-    { kind: 'Thread', diameter: 2.5, length: 0, flutes: 1, noseRadius: 0.15, tipDir: 3 },
-    { kind: 'Center Drill', diameter: 5, length: 0, flutes: 2, noseRadius: 0.2, tipDir: 7 },
-    { kind: 'Drill', diameter: 12, length: 0, flutes: 2, noseRadius: 0, tipDir: 7 },
-    { kind: 'Drill', diameter: 20, length: 0, flutes: 2, noseRadius: 0, tipDir: 7 },
-    { kind: 'Bore', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 2 },
-    { kind: 'Groove', diameter: 2.5, length: 0, flutes: 1, noseRadius: 0.2, width: 2.5, tipDir: 2 },
-    { kind: 'Thread', diameter: 2, length: 0, flutes: 1, noseRadius: 0.15, tipDir: 2 },
-    { kind: 'OD Finish', diameter: 10, length: 0, flutes: 1, noseRadius: 0.4, tipDir: 3 },
-    { kind: 'Part', diameter: 3, length: 0, flutes: 1, noseRadius: 0.15, width: 3.0, tipDir: 3 },
+    {
+      kind: 'OD Turn',
+      diameter: 12,
+      length: 0,
+      flutes: 1,
+      reach: od,
+      noseRadius: 0.8,
+      tipDir: 3,
+      trail: 5,
+      edge: 12,
+    },
+    {
+      kind: 'OD Finish',
+      diameter: 10,
+      length: 0,
+      flutes: 1,
+      reach: od,
+      noseRadius: 0.4,
+      tipDir: 3,
+      trail: 52,
+      edge: 16,
+    },
+    {
+      kind: 'Groove',
+      diameter: 3,
+      length: 0,
+      flutes: 1,
+      reach: od,
+      noseRadius: 0.2,
+      tipDir: 3,
+      width: 3,
+      depth: 20,
+    },
+    {
+      kind: 'Thread',
+      diameter: 2.5,
+      length: 0,
+      flutes: 1,
+      reach: { x: 152, z: -3 },
+      noseRadius: 0.15,
+      tipDir: 8,
+      depth: 8,
+    },
+    {
+      kind: 'Center Drill',
+      diameter: 5,
+      length: 0,
+      flutes: 2,
+      reach: id(60),
+      noseRadius: 0,
+      tipDir: 7,
+      shank: 2.5,
+      depth: 12,
+    },
+    {
+      kind: 'Drill',
+      diameter: 12,
+      length: 0,
+      flutes: 2,
+      reach: id(100),
+      noseRadius: 0,
+      tipDir: 7,
+      shank: 6,
+      depth: 80,
+    },
+    {
+      kind: 'Drill',
+      diameter: 20,
+      length: 0,
+      flutes: 2,
+      reach: id(110),
+      noseRadius: 0,
+      tipDir: 7,
+      shank: 10,
+      depth: 90,
+    },
+    {
+      kind: 'Bore',
+      diameter: 10,
+      length: 0,
+      flutes: 1,
+      reach: id(75, 11),
+      noseRadius: 0.4,
+      tipDir: 2,
+      trail: 5,
+      edge: 6,
+      shank: 8,
+    },
+    {
+      kind: 'Groove',
+      diameter: 2.5,
+      length: 0,
+      flutes: 1,
+      reach: id(75, 11),
+      noseRadius: 0.2,
+      tipDir: 2,
+      width: 2.5,
+      depth: 3,
+      shank: 8,
+    },
+    {
+      kind: 'Thread',
+      diameter: 2,
+      length: 0,
+      flutes: 1,
+      reach: id(75, 11),
+      noseRadius: 0.1,
+      tipDir: 6,
+      depth: 3,
+      shank: 8,
+    },
+    {
+      kind: 'Tap',
+      diameter: 14,
+      pitch: 2,
+      length: 0,
+      flutes: 3,
+      reach: id(85),
+      noseRadius: 0,
+      tipDir: 7,
+      shank: 5.5,
+      depth: 60,
+    },
+    {
+      kind: 'Part',
+      diameter: 3,
+      length: 0,
+      flutes: 1,
+      reach: od,
+      noseRadius: 0.15,
+      tipDir: 3,
+      width: 3,
+      depth: 32,
+    },
   ],
   steps: STEPS,
   jogFeeds: [2.54, 25.4, 254, 2540],
@@ -190,6 +346,12 @@ export const isLathe = (spec: MachineSpec) => spec.kind === 'lathe'
 // original blank defines the initial WCS registers.
 export const VISE = { bed: 112, grip: 18, jawWidth: 189, jawDepth: 85, gap: 10 }
 export const MATERIALS = { aluminum: 'Aluminum', steel: 'Steel', brass: 'Brass' }
+// Specific cutting force in N/mm² for the load meter. Typical handbook values.
+export const CUTTING_FORCE: Record<keyof typeof MATERIALS, number> = {
+  aluminum: 800,
+  steel: 2100,
+  brass: 900,
+}
 export type Blank = Readonly<{
   width: number
   depth: number
@@ -201,31 +363,65 @@ export const DEFAULT_BLANK: Blank = { width: 160, depth: 100, height: 32, materi
 export const DEFAULT_BAR_BLANK: Blank = { width: 60, depth: 100, height: 60, material: 'aluminum' }
 export const defaultBlank = (spec: MachineSpec): Blank => (isLathe(spec) ? DEFAULT_BAR_BLANK : DEFAULT_BLANK)
 export const tableCenter = (spec: MachineSpec) =>
-  isLathe(spec) ? point(CHUCK.centerX, 0, CHUCK.faceZ) : point(-spec.travel.x / 2, -spec.travel.y / 2, -spec.maxNose)
+  isLathe(spec) ? point(0, 0, LATHE.jawZ) : point(-spec.travel.x / 2, -spec.travel.y / 2, -spec.maxNose)
 export function stockOrigin(blank: Blank, spec: MachineSpec = VF2) {
   const center = tableCenter(spec)
-  if (isLathe(spec)) return point(center.x, 0, center.z + blank.depth)
+  // Lathe: the center of the front face, seen by a turning tool.
+  if (isLathe(spec)) return point(0, 0, center.z + blank.depth)
   return { ...center, z: center.z + VISE.bed + blank.height }
 }
 // Tip of the first 100 mm tool, 70 mm above the center of the default blank.
+// The lathe starts at machine zero.
 export function defaultPosition(spec: MachineSpec) {
+  if (isLathe(spec)) return point()
   const origin = stockOrigin(defaultBlank(spec), spec)
-  if (isLathe(spec)) return point(origin.x + 70, 0, origin.z + 60)
   return { ...origin, z: origin.z + 100 + 70 }
 }
 export const ORIGIN = stockOrigin(DEFAULT_BLANK)
 export const HOME = point()
 export const DEFAULT_POS = defaultPosition(VF2)
-export type ToolOffset = { length: number; wear: number; diameter: number; diaWear: number }
+export type ToolOffset = { length: number; wear: number; diameter: number; diaWear: number } & LatheOffset
+// Lathe registers. X values are diameters, as on the offset page.
+export type LatheOffset = {
+  x?: number
+  z?: number
+  radius?: number
+  tip?: number
+  xWear?: number
+  zWear?: number
+  radiusWear?: number
+}
+export const LATHE_OFFSETS = 50
 // FANUC adds the external work zero (EXT) and G54.1 P1-P48 after G54-G59.
 export type Offsets = { work: Point[]; tools: ToolOffset[]; ext?: Point }
 export function initialOffsets(spec: MachineSpec = VF2): Offsets {
   const origin = stockOrigin(defaultBlank(spec), spec)
+  const empty = { length: 0, wear: 0, diameter: 0, diaWear: 0 }
+  // G54 stays at zero. The tool geometry holds the machine position at which
+  // each tool touches the centerline and the front face of the default bar.
+  if (isLathe(spec))
+    return {
+      work: Array.from({ length: 6 }, () => point()),
+      tools: Array.from({ length: LATHE_OFFSETS }, (_, i) => {
+        const tool = spec.tools[i]
+        const reach = tool?.reach ?? { x: 0, z: 0 }
+        return {
+          ...empty,
+          x: -2 * reach.x,
+          z: tool ? origin.z + reach.z : 0,
+          radius: tool?.noseRadius ?? 0,
+          tip: tool?.tipDir ?? 0,
+          xWear: 0,
+          zWear: 0,
+          radiusWear: 0,
+        }
+      }),
+    }
   return {
     work: Array.from({ length: 6 }, () => ({ ...origin })),
-    tools: spec.tools.map(({ length, diameter, noseRadius }) => ({
+    tools: spec.tools.map(({ length, diameter }) => ({
       length,
-      diameter: isLathe(spec) ? (noseRadius ?? 0.4) : diameter,
+      diameter,
       wear: 0,
       diaWear: 0,
     })),
@@ -267,6 +463,10 @@ export interface Modal {
   css?: number
   maxRpmClamp?: number
   feedPerRev?: boolean
+  // G90, G92 and G94 or the drilling cycle that stays active, in work radii.
+  latheCycle?: { code: number; z: number; r: number; taper: number; peck: number[]; dwell: number }
+  // M23/M24: pull the threading tool out at the end of the thread.
+  threadChamfer?: boolean
 }
 export function initialModal(spec: MachineSpec = VF2): Modal {
   const lathe = isLathe(spec)
@@ -284,7 +484,7 @@ export function initialModal(spec: MachineSpec = VF2): Modal {
     coolant: false,
     tool: 1,
     selected: 1,
-    ...(lathe ? { maxRpmClamp: spec.maxRpm, feedPerRev: true } : {}),
+    ...(lathe ? { maxRpmClamp: spec.maxRpm, feedPerRev: true, threadChamfer: true } : {}),
   }
 }
 export function toolLength(offsets: Offsets, h: number) {
@@ -297,8 +497,8 @@ export function workOrigin(offsets: Offsets, modal: Modal, spec: MachineSpec = V
   if (isLathe(spec)) {
     const entry = offsets.tools[modal.h - 1]
     if (entry) {
-      p.z += entry.length + entry.wear
-      p.x += entry.diaWear * 0.5
+      p.z += (entry.z ?? 0) + (entry.zWear ?? 0)
+      p.x += ((entry.x ?? 0) + (entry.xWear ?? 0)) / 2
     }
     return p
   }
@@ -309,7 +509,11 @@ export const wcsName = (wcs: number) => (wcs < 60 ? 'G' + wcs : 'G54.1 P' + (wcs
 // Physical tool tip in a specified frame, independent of the CNC registers.
 export function tip(machine: Point, tool: number, origin = ORIGIN, spec: MachineSpec = VF2) {
   const p = subtract(machine, origin)
-  if (!isLathe(spec)) p.z -= spec.tools[tool - 1]?.length ?? 0
+  const entry = spec.tools[tool - 1]
+  if (isLathe(spec)) {
+    p.x += entry?.reach?.x ?? 0
+    p.z -= entry?.reach?.z ?? 0
+  } else p.z -= entry?.length ?? 0
   return p
 }
 export function outOfRange(machine: Point, spec: MachineSpec = VF2) {
